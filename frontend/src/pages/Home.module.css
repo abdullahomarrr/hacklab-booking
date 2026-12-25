@@ -1,0 +1,151 @@
+.page {
+    gap: 28px;
+}
+.header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+}
+.header p {
+    margin-bottom: 6px;
+    color: var(--muted);
+}
+.header h1 {
+    font-size: 48px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+}
+
+.columns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
+}
+.upcoming {
+    flex: 2 1 480px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.sectionHead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+.sectionHead h2 {
+    font-size: 20px;
+}
+.sectionHead a,
+.tips a {
+    font-weight: 500;
+}
+
+.booking {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+}
+.bookingText {
+    flex: 1 1 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.bookingText h3 {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+}
+.bookingText p {
+    overflow-wrap: anywhere;
+    color: var(--muted);
+}
+.titleRow,
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.empty {
+    padding: 24px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+}
+
+.tips {
+    flex: 1 1 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    padding: 4px 0 4px 28px;
+    border-left: 1px solid var(--line);
+}
+.tips h2 {
+    font-size: 16px;
+}
+.tips ul {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-left: 18px;
+    color: var(--ink-soft);
+    line-height: 1.5;
+    list-style: disc;
+}
+
+.groups {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.groupGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+}
+.group {
+    padding-top: 16px;
+    border-top: 1px solid var(--line-strong);
+}
+.invited {
+    border-top-style: dashed;
+}
+
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 860px) {
+    .page {
+        gap: 22px;
+    }
+    .header h1 {
+        font-size: 40px;
+    }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 740px) {
+    .page {
+        gap: 15px;
+    }
+    .header h1 {
+        font-size: 36px;
+    }
+    .booking {
+        padding: 10px 0;
+    }
+}
+@media (max-width: 860px) {
+    .header h1 {
+        font-size: 36px;
+    }
+    .tips {
+        padding-left: 0;
+        border-left: none;
+    }
+}
