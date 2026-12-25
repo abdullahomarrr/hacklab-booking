@@ -1,0 +1,30 @@
+.toast {
+    position: fixed;
+    inset: auto auto 32px 50%;
+    z-index: 100;
+    margin: 0;
+    border: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100vw - 32px);
+    padding: 12px 18px;
+    border-radius: 16px;
+    background: var(--navy);
+    color: var(--on-navy);
+    font-size: 14px;
+    line-height: 1.4;
+    box-shadow: 0 12px 24px rgba(22, 26, 35, 0.25);
+    transform: translateX(-50%);
+    animation: rise 0.35s var(--ease-out);
+}
+.toast svg {
+    flex: none;
+    color: #6bb884;
+}
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 12px);
+    }
+}
