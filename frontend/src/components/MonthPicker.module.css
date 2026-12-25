@@ -1,0 +1,107 @@
+.picker {
+    --cell: 46px;
+    --gap: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.head h2 {
+    font-size: 20px;
+}
+.months {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.months strong {
+    min-width: 130px;
+    font-size: 16px;
+    text-align: center;
+}
+.months button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--link);
+}
+.months button:disabled {
+    background: transparent;
+    color: var(--faint);
+    cursor: not-allowed;
+}
+
+.weekdays,
+.days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--gap);
+    justify-items: center;
+}
+.weekdays {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+.days {
+    position: relative;
+    grid-template-rows: repeat(6, var(--cell));
+}
+.day {
+    position: relative;
+    z-index: 1;
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--link);
+    font-size: 16px;
+    font-weight: 600;
+    transition: color 0.2s;
+}
+.day:enabled:hover {
+    outline: 2px solid var(--ink);
+}
+.day:disabled {
+    background: transparent;
+    color: var(--faint);
+    font-weight: 400;
+}
+.day[aria-pressed='true'] {
+    background: transparent;
+    color: var(--on-navy);
+    font-weight: 700;
+}
+
+/* the blue circle that slides to the picked day */
+.marker {
+    --column: calc((100% - 6 * var(--gap)) / 7);
+    position: absolute;
+    top: calc(var(--row) * (var(--cell) + var(--gap)));
+    left: calc(var(--col) * (var(--column) + var(--gap)) + (var(--column) - var(--cell)) / 2);
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: 50%;
+    background: var(--navy);
+    box-shadow: 0 6px 14px -6px rgba(22, 26, 35, 0.6);
+    pointer-events: none;
+    transition:
+        top 0.38s var(--ease-spring),
+        left 0.38s var(--ease-spring);
+}
+
+@media (max-width: 480px) {
+    .picker {
+        --cell: 38px;
+        --gap: 4px;
+    }
+}

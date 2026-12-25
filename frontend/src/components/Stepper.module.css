@@ -1,0 +1,120 @@
+.stepper {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    max-width: 760px;
+}
+.item {
+    display: flex;
+    align-items: center;
+}
+.item:not(:last-child) {
+    flex: 1;
+}
+.step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-radius: 10px;
+    color: inherit;
+}
+a.step:hover .title {
+    text-decoration: underline;
+}
+
+.circle {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--card);
+    color: var(--faint);
+    font-size: 12px;
+    font-weight: 600;
+}
+.current .circle {
+    border-color: var(--link);
+    color: var(--ink);
+}
+.current .circle::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    animation: ring 0.45s cubic-bezier(0.34, 1.4, 0.64, 1) 0.15s both;
+}
+.done .circle {
+    border-color: var(--navy);
+    background: var(--navy);
+    color: var(--on-navy);
+}
+.done .circle path {
+    stroke-dasharray: 22;
+    animation: draw 0.3s ease-out 0.1s both;
+}
+
+.text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    white-space: nowrap;
+}
+.title {
+    font-weight: 600;
+}
+.next .title {
+    color: var(--faint);
+    font-weight: 500;
+}
+.text small {
+    color: var(--faint);
+    font-size: 12px;
+}
+
+.line {
+    flex: 1;
+    height: 1px;
+    margin: 0 16px;
+    background: var(--line);
+    overflow: hidden;
+}
+.done .line::after {
+    content: '';
+    display: block;
+    height: 100%;
+    background: var(--navy);
+    transform-origin: left;
+    animation: fill 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes ring {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+}
+@keyframes draw {
+    from {
+        stroke-dashoffset: 22;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+@keyframes fill {
+    from {
+        transform: scaleX(0);
+    }
+}
+
+@media (max-width: 760px) {
+    .text small,
+    .next .text {
+        display: none;
+    }
+}
