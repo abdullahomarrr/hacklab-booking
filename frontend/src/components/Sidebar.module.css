@@ -1,0 +1,209 @@
+.sidebar {
+    position: sticky;
+    top: 0;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    width: 248px;
+    height: calc(100vh / var(--zoom));
+    padding: 20px 14px;
+    overflow: hidden auto;
+    border-right: 1px solid var(--line);
+    background: var(--card);
+    transition: width 0.32s var(--ease-out);
+    scrollbar-width: none;
+}
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.bottom {
+    margin-top: auto;
+}
+.sectionTitle {
+    padding: 0 12px 6px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition:
+        opacity 0.2s,
+        height 0.2s;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 8px;
+    color: var(--ink);
+}
+.logo strong {
+    font-family: var(--font-title);
+    font-size: 16px;
+    font-weight: 400;
+}
+
+.link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    color: var(--ink-softer);
+    font-weight: 500;
+    text-align: left;
+}
+.link:hover {
+    background: var(--fill);
+}
+.link:focus-visible {
+    outline-offset: -2px;
+}
+.link svg {
+    flex: none;
+}
+.active {
+    background: var(--fill);
+    color: var(--ink);
+    font-weight: 600;
+}
+.toggle {
+    color: var(--muted);
+}
+.toggle:hover {
+    color: var(--ink);
+}
+.toggle svg {
+    transition: transform 0.32s var(--ease-out);
+}
+
+.text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: opacity 0.2s ease 0.08s;
+}
+.text strong,
+.text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.text small {
+    color: var(--muted);
+    font-size: 12px;
+}
+.badge {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--navy);
+    color: var(--on-navy);
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.25s var(--ease-spring);
+}
+.me {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 12px;
+    border-top: 1px solid var(--line);
+}
+
+/* folded up: only the icons stay, centred and at the same size */
+@media (min-width: 861px) {
+    .collapsed {
+        width: 72px;
+    }
+    .collapsed .text {
+        flex: 0 0 0;
+        width: 0;
+        opacity: 0;
+        transition: none;
+    }
+    .collapsed .link,
+    .collapsed .logo,
+    .collapsed .me {
+        justify-content: center;
+        gap: 0;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    .collapsed .badge {
+        position: absolute;
+        top: 4px;
+        left: 24px;
+        padding: 0 5px;
+        font-size: 10px;
+        line-height: 16px;
+        box-shadow: 0 0 0 2px var(--card);
+    }
+    .collapsed .manage {
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+    }
+    .collapsed .sectionTitle {
+        height: 0;
+        padding: 0;
+        overflow: hidden;
+        opacity: 0;
+    }
+    .collapsed .toggle svg {
+        transform: scaleX(-1);
+    }
+}
+
+/* on phones it becomes a bar of icons along the top */
+@media (max-width: 860px) {
+    .sidebar {
+        z-index: 10;
+        flex-direction: row;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+        height: auto;
+        padding: 8px;
+        overflow: auto hidden;
+        border-right: none;
+        border-bottom: 1px solid var(--line);
+    }
+    .section {
+        flex: 1;
+        flex-direction: row;
+    }
+    .bottom {
+        flex: 0 0 auto;
+        margin-top: 0;
+    }
+    .link {
+        justify-content: center;
+        min-width: 44px;
+        padding: 0;
+    }
+    .badge {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        padding: 0 5px;
+        font-size: 10px;
+        line-height: 16px;
+    }
+    .logo,
+    .text,
+    .sectionTitle,
+    .toggle,
+    .me {
+        display: none;
+    }
+}
