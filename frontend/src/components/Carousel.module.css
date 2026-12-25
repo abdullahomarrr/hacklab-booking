@@ -1,0 +1,54 @@
+.carousel {
+    position: relative;
+}
+.view {
+    overflow-x: clip;
+    overflow-y: visible;
+}
+.track {
+    display: flex;
+    gap: var(--gap);
+    transform: translateX(calc(var(--start) * (-100% - var(--gap)) / var(--visible)));
+    transition: transform 0.5s var(--ease-out);
+}
+.item {
+    flex: 0 0 calc((100% - var(--gap) * (var(--visible) - 1)) / var(--visible));
+    min-width: 0;
+}
+.arrow {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 42px;
+    margin-top: -21px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--card);
+    transition:
+        background 0.2s,
+        opacity 0.2s;
+}
+.arrow:hover:enabled {
+    background: var(--fill);
+}
+.arrow:disabled {
+    opacity: 0.35;
+}
+.previous {
+    right: calc(100% + 5px);
+}
+.next {
+    left: calc(100% + 5px);
+}
+
+@media (max-width: 760px) {
+    .track {
+        flex-direction: column;
+        transform: none;
+    }
+    .arrow {
+        display: none;
+    }
+}

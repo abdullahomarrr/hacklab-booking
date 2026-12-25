@@ -1,0 +1,39 @@
+.column {
+    position: relative;
+    flex: 1;
+    min-height: 220px;
+}
+@media (max-width: 860px) {
+    .column {
+        min-height: 390px; /* one hour still fits its label */
+    }
+}
+.hour {
+    position: absolute;
+    left: 0;
+    right: 0;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1;
+}
+.block {
+    position: absolute;
+    left: 56px;
+    right: 0;
+    padding: 6px 10px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--line);
+    color: var(--ink-softer);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 14px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.highlighted {
+    background: var(--navy);
+    color: var(--on-navy);
+}
