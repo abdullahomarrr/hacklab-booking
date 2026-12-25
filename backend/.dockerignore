@@ -1,4 +1,9 @@
 node_modules
+logs
+out
+.postgres
+tests
+dev
 .gitignore
 .dockerignore
 Dockerfile

@@ -1,4 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["./**/*.ts", "./**/*.js", "./.*.js"]
+  "compilerOptions": { "rootDir": ".", "noEmit": true, "module": "es2022", "moduleResolution": "bundler" },
+  "include": ["./**/*.ts", "./**/*.js", "./.*.cjs"],
+  "exclude": ["node_modules", "out"]
 }
