@@ -1,0 +1,54 @@
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+.label {
+    font-weight: 600;
+}
+.required {
+    color: var(--red);
+}
+.note {
+    color: var(--muted);
+    font-size: 12px;
+}
+.count {
+    color: var(--faint);
+    font-size: 12px;
+}
+
+/* shared by every text box on the site */
+.input {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--card);
+    font-size: 14px;
+}
+.input:focus {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+.input::placeholder {
+    color: var(--faint);
+}
+.input:read-only:not(select) {
+    border-color: var(--line);
+    background: var(--page);
+    color: var(--ink-softer);
+}
+textarea.input {
+    padding: 12px 14px;
+    line-height: 1.5;
+    resize: none;
+}

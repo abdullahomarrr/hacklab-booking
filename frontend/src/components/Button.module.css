@@ -1,0 +1,108 @@
+.button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.2s;
+}
+.button:disabled {
+    opacity: 0.5;
+}
+
+.small {
+    min-height: 36px;
+    padding: 0 14px;
+}
+.medium {
+    min-height: 40px;
+    padding: 0 14px;
+}
+.large {
+    min-height: 44px;
+    padding: 0 18px;
+}
+
+.primary {
+    background: var(--navy);
+    color: var(--on-navy);
+}
+.primary:hover:enabled,
+a.primary:hover {
+    background: var(--navy-hover);
+}
+
+.secondary {
+    border-color: var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+}
+.ghost {
+    color: var(--ink);
+}
+.quiet {
+    color: var(--muted);
+    font-weight: 500;
+}
+.danger {
+    background: #b91c1c;
+    color: #ffffff;
+}
+.danger:hover:enabled {
+    background: #991b1b;
+}
+.dangerText {
+    color: var(--red);
+    font-weight: 500;
+}
+
+.secondary:hover:enabled,
+a.secondary:hover,
+.ghost:hover:enabled,
+a.ghost:hover,
+.quiet:hover:enabled,
+.dangerText:hover:enabled {
+    background: var(--fill);
+}
+
+/* The darker blue slides in from the left on hover, and the arrow nudges forward. */
+.fill {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border: none;
+    padding: 0 22px;
+}
+.fill::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--navy-deep);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.45s var(--ease-out);
+}
+.fill:hover:enabled {
+    background: var(--navy);
+}
+.fill:hover:enabled::before {
+    transform: scaleX(1);
+}
+.fill:disabled {
+    background: var(--line);
+    color: var(--muted);
+    opacity: 1;
+    cursor: not-allowed;
+}
+.arrow {
+    transition: transform 0.35s var(--ease-out);
+}
+.fill:hover:enabled .arrow {
+    transform: translateX(3px);
+}
