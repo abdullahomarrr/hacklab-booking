@@ -1,0 +1,253 @@
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 24px 28px 28px;
+    border-radius: 16px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+}
+.head,
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.head {
+    justify-content: space-between;
+}
+.head h2 {
+    font-size: 20px;
+}
+.views {
+    width: 160px;
+    margin-right: 8px;
+}
+.views button {
+    min-height: 30px;
+    padding: 0;
+}
+.arrow {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+}
+.arrow:hover:enabled {
+    background: var(--fill);
+}
+.arrow:disabled {
+    opacity: 0.35;
+}
+.scroll {
+    margin: 0 -6px;
+    padding: 0 6px 4px;
+    overflow-x: auto;
+}
+.weekday {
+    padding: 0 0 12px 10px;
+    color: var(--muted);
+}
+.weekday strong {
+    color: var(--ink);
+}
+
+/* week: one column per day, 18px per hour */
+.week {
+    --hour: 18px;
+    display: grid;
+    grid-template-columns: 44px repeat(5, minmax(96px, 1fr));
+    min-width: 600px;
+}
+.hours {
+    position: relative;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1;
+}
+.hours span {
+    position: absolute;
+    transform: translateY(-50%);
+}
+.hours span:first-child {
+    transform: none;
+}
+.day {
+    position: relative;
+    height: calc(14 * var(--hour));
+    border-left: 1px solid var(--line);
+    background: repeating-linear-gradient(
+        transparent 0 calc(4 * var(--hour)),
+        var(--fill) calc(4 * var(--hour)) calc(4 * var(--hour) + 1px)
+    );
+}
+.book {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 12px;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+.day:hover .book,
+.book:focus-visible {
+    opacity: 1;
+}
+.now {
+    position: absolute;
+    left: -1px;
+    right: 0;
+    z-index: 1;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ink);
+    pointer-events: none;
+}
+.now::before {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ink);
+}
+.now span {
+    position: absolute;
+    bottom: 6px;
+    left: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.block {
+    padding: 0 10px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: box-shadow 0.2s;
+}
+.day .block {
+    position: absolute;
+    font-size: 11px;
+}
+.block span {
+    display: block;
+    overflow: hidden;
+    line-height: 14px;
+    text-overflow: ellipsis;
+}
+.block span + span {
+    margin-top: -2px;
+    font-weight: 400;
+}
+.day .marked {
+    box-shadow:
+        0 0 0 2px var(--card),
+        0 0 0 4px var(--link);
+}
+.approved {
+    background: var(--navy);
+    color: var(--on-navy);
+}
+.pending {
+    background: var(--amber-fill);
+    color: var(--amber);
+}
+.denied {
+    border: 1px dashed var(--red);
+    background: var(--card);
+    color: var(--red);
+}
+.over {
+    background: var(--fill);
+    color: var(--ink-softer);
+}
+
+/* month: whole weeks, Monday to Friday */
+.month {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(110px, 1fr));
+    min-width: 600px;
+}
+.month .weekday {
+    padding-left: 8px;
+}
+.weeks {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-auto-rows: minmax(50px, auto);
+    min-height: 252px;
+    border-bottom: 1px solid var(--line);
+}
+.cell {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 4px 3px;
+    border-top: 1px solid var(--line);
+}
+.cell:not(:nth-child(5n + 1)) {
+    border-left: 1px solid var(--fill);
+}
+.date {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 20px;
+    color: var(--ink-softer);
+    font-size: 12px;
+}
+.outside {
+    color: var(--faint);
+    opacity: 0.6;
+}
+.today {
+    height: 24px;
+    margin-top: -1px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--card);
+    font-weight: 600;
+}
+.chips {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.chips .block {
+    flex: none;
+    width: 100%;
+    height: 20px;
+    padding: 0 6px;
+    line-height: 18px;
+}
+.chips .marked {
+    box-shadow: inset 0 0 0 2px var(--link);
+}
+.more {
+    padding: 0 6px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: left;
+}
+.more:hover {
+    text-decoration: underline;
+}
