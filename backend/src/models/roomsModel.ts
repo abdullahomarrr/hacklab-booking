@@ -1,276 +1,160 @@
-import { AccountRole, type Prisma, RequestStatus, Room, User } from '@prisma/client';
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
-import db from '../common/db';
-import Model from '../types/Model';
-import { userSelector } from './utils';
-import { triggerAdminNotification, triggerUserNotification } from '../notifications';
-import EventTypes from '../types/EventTypes';
-import { generateBaseRequestNotificationContext, generateUserActionContext } from '../notifications/generateContext';
-import { AllContexts, BookingStatusChangeContext, RoomAccessContext } from '../types/NotificationContext';
+import { Prisma, RequestStatus, User } from '@prisma/client';
+import dayjs from 'dayjs';
+import { RoomInput, RoomUpdate } from '../api/schemas';
+import db, { inTransaction, isDuplicate } from '../common/db';
+import HttpError from '../common/httpError';
+import { atHour, inToronto } from '../common/time';
+import { notify } from '../notifications';
+import * as messages from '../notifications/messages';
+import activityModel from './activityModel';
+import { APPROVED, lockRoom, OPEN, overlapping } from './slots';
 
-const generateApproverContext = (user: User) => ({
-  approver_utorid: user.utorid,
-  approver_full_name: user.name,
-});
-const generateChangerContext = (user: User) => ({
-  changer_utorid: user.utorid,
-  changer_full_name: user.name,
-});
+const MAX_SCHEDULE_DAYS = 70;
 
-const updateRequests = async (roomName: string, authorUtorid: string, approver: User, status: RequestStatus) => {
-  if (!(status === RequestStatus.completed || status === RequestStatus.needTCard)) {
-    throw new Error('Invalid status');
-  }
-  const requests = await db.request.findMany({
-    where: {
-      roomName,
-      authorUtorid: authorUtorid,
-      status: status == RequestStatus.completed ? RequestStatus.needTCard : RequestStatus.completed,
-    },
-    include: {
-      author: true,
-      group: true,
-      room: true,
-    },
-  });
-  await db.request.updateMany({
-    where: {
-      authorUtorid: authorUtorid,
-      roomName,
-      endDate: { gte: new Date() },
-      status: status == RequestStatus.completed ? RequestStatus.needTCard : RequestStatus.completed,
-    },
-    data: { status: status },
-  });
-  for (const request of requests) {
-    const context = {
-      ...(await generateBaseRequestNotificationContext(request)),
-      ...generateChangerContext(approver),
-      status: RequestStatus.completed,
-    } satisfies BookingStatusChangeContext;
-    await triggerAdminNotification(EventTypes.ADMIN_BOOKING_STATUS_CHANGED, context);
-    await triggerUserNotification(EventTypes.BOOKING_STATUS_CHANGED, request.author, context);
+const approverSelect = { select: { utorid: true, name: true }, orderBy: { name: 'asc' } } as const;
+
+/** Also keeps their roles from changing until the transaction ends. */
+const assertCanApprove = async (tx: Prisma.TransactionClient, utorids: string[]) => {
+  const allowed = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "User" WHERE "utorid" = ANY(${utorids}) AND "role" IN ('approver', 'admin') FOR SHARE`;
+  if (allowed.length !== new Set(utorids).size) {
+    throw new HttpError(400, 'Only people with the Approver or Admin role can approve bookings.');
   }
 };
+
+const find = async (roomName: string) => {
+  const room = await db.room.findUnique({ where: { roomName } });
+  if (!room) {
+    throw new HttpError(404, 'That room does not exist.');
+  }
+  return room;
+};
+
+/** Approved bookings that have not happened yet move along when the author's TCard starts or stops working. */
+const moveBookings = (
+  client: Prisma.TransactionClient,
+  where: Prisma.RequestWhereInput,
+  from: RequestStatus,
+  to: RequestStatus,
+) =>
+  client.request.updateMany({ where: { ...where, status: from, endDate: { gt: new Date() } }, data: { status: to } });
+
 export default {
-  getRooms: async () => {
-    return { status: 200, data: await db.room.findMany() };
-  },
-  createRoom: async (user: User, friendlyName: string, capacity: number | undefined, roomName: string) => {
-    try {
-      if (roomName.trim() === '') {
-        return { status: 400, message: 'Room name cannot be empty.' };
-      }
-      if (capacity !== undefined && (isNaN(capacity) || capacity < 1)) {
-        return { status: 400, message: 'Invalid capacity.' };
-      }
-      const room = await db.room.create({
-        data: {
-          friendlyName,
-          capacity,
-          roomName,
-        },
-      });
-      await triggerAdminNotification(EventTypes.ADMIN_ROOM_CREATED, {
-        ...generateUserActionContext(user),
-        room: roomName,
-        room_friendly: friendlyName,
-        capacity,
-      });
-      return { status: 200, data: room };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code == 'P2002') {
-        return { status: 400, message: 'Room name already exists.' };
-      }
-      throw e;
-    }
-  },
-  getRoom: async (roomName: string, user: User | undefined) => {
-    let room: Prisma.RoomGetPayload<{
+  list: async () => {
+    const rooms = await db.room.findMany({
       include: {
-        requests: {
-          include: { group: true };
-        };
-      };
-    }> | null;
-    // public info
-    if (user === undefined) {
-      room = await db.room.findUnique({
-        where: { roomName },
-        include: {
-          requests: {
-            include: { group: true },
-          },
-        },
-      });
-      if (room) {
-        room = {
-          ...room,
-          requests: room.requests.map((x) => ({
-            ...x,
-            authorUtorid: '#######',
-          })),
-        };
-      }
-    } else if (user.role == AccountRole.student) {
-      room = await db.room.findUnique({
-        where: { roomName },
-        include: {
-          requests: {
-            where: {
-              status: { in: [RequestStatus.completed, RequestStatus.needTCard] },
-              OR: [{ author: { utorid: user.utorid } }, { group: { members: { some: { utorid: user.utorid } } } }],
-            },
-            include: { group: true },
-          },
-          userAccess: {
-            where: {
-              OR: [{ utorid: user.utorid }, { groups: { some: { members: { some: { utorid: user.utorid } } } } }],
-            },
-            select: userSelector(),
-          },
-          approvers: { select: userSelector() },
-        },
-      });
-    } else if (user.role == AccountRole.approver) {
-      room = await db.room.findUnique({
-        where: { roomName },
-        include: {
-          requests: {
-            include: {
-              group: true,
-            },
-          },
-          approvers: { select: userSelector() },
-        },
-      });
-    } else {
-      // admin
-      room = await db.room.findUnique({
-        where: { roomName },
-        include: {
-          requests: { include: { group: true } },
-          userAccess: { select: userSelector() },
-          approvers: { select: userSelector() },
-        },
-      });
-    }
-    if (!room) {
-      return { status: 404, message: 'Room not found' };
-    }
-    return { status: 200, data: room };
-  },
-  getBlockedDates: async (roomName: string, startDate: Date, endDate: Date) => {
-    const room = await db.room.findUnique({
-      where: { roomName },
-      include: {
-        requests: {
-          where: {
-            OR: [
-              { startDate: { gte: startDate }, endDate: { lte: endDate } },
-              { startDate: { lte: startDate }, endDate: { gte: endDate } },
-              { startDate: { lte: endDate }, endDate: { gte: startDate } },
-              { startDate: { lte: startDate }, endDate: { gte: endDate } },
-            ],
-            status: { notIn: [RequestStatus.denied, RequestStatus.cancelled] },
-          },
-        },
+        approvers: approverSelect,
+        _count: { select: { requests: { where: { status: RequestStatus.pending, startDate: { gt: new Date() } } } } },
       },
+      orderBy: { roomName: 'asc' },
     });
-    if (!room) {
-      return { status: 404, message: 'Room not found' };
+    return rooms.map(({ _count, ...room }) => ({ ...room, waiting: _count.requests }));
+  },
+
+  /** What is booked or asked for in a room. Titles of requests nobody has approved yet stay private. */
+  getSchedule: async (user: User, roomName: string, from: Date, to: Date) => {
+    if (from >= to || dayjs(to).diff(from, 'day') > MAX_SCHEDULE_DAYS) {
+      throw new HttpError(400, 'That is not a valid range of dates.');
     }
+    await find(roomName);
+    const bookings = await db.request.findMany({
+      where: {
+        ...overlapping(roomName, { startDate: from, endDate: to }),
+        status: { in: OPEN },
+      },
+      orderBy: { startDate: 'asc' },
+    });
+    return bookings.map((booking) => {
+      const isApproved = APPROVED.includes(booking.status);
+      const isMine = booking.authorUtorid === user.utorid;
+      return {
+        id: booking.id,
+        startDate: booking.startDate,
+        endDate: booking.endDate,
+        isApproved,
+        isMine,
+        title: isApproved || isMine ? booking.title : null,
+      };
+    });
+  },
+
+  /** Today and the coming weeks, for the screen by the door and the calendar feed. Only what a passer-by may see. */
+  getPublicSchedule: async (roomName: string) => {
+    const room = await find(roomName);
+    const bookings = await db.request.findMany({
+      where: { roomName, status: { in: APPROVED }, endDate: { gt: atHour(inToronto(), 0) } },
+      include: { group: true },
+      orderBy: { startDate: 'asc' },
+      take: 500,
+    });
     return {
-      status: 200,
-      data: room.requests.map((x) => ({
-        status: x.status,
-        bookedRange: [x.startDate, x.endDate],
+      roomName,
+      friendlyName: room.friendlyName,
+      bookings: bookings.map((booking) => ({
+        id: booking.id,
+        title: booking.title,
+        bookedBy: booking.group?.name ?? 'a student',
+        start: booking.startDate,
+        end: booking.endDate,
       })),
     };
   },
-  grantAccess: async (user: User, roomName: string, utorid: string) => {
-    try {
-      const room = await db.room.update({
-        where: { roomName },
-        data: { userAccess: { connect: { utorid } } },
-        include: { userAccess: { where: { utorid } } },
-      });
-      const context: AllContexts = {
-        ...generateUserActionContext(room.userAccess[0]),
-        ...generateApproverContext(user),
-        room: room.roomName,
-        room_friendly: room.friendlyName,
-      } satisfies RoomAccessContext;
-      await triggerAdminNotification(EventTypes.ADMIN_ROOM_ACCESS_GRANTED, context);
-      await triggerUserNotification(EventTypes.ROOM_ACCESS_GRANTED, utorid, context);
-      await updateRequests(roomName, utorid, user, RequestStatus.completed);
 
-      return { status: 200, data: {} };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code === 'P2025') {
-        return { status: 404, message: 'Invalid user or room' };
-      }
-      throw e;
-    }
-  },
-  revokeAccess: async (user: User, roomName: string, utorid: string) => {
+  create: async (user: User, { approvers, ...room }: RoomInput) => {
     try {
-      const room = await db.room.update({
-        where: { roomName },
-        data: { userAccess: { disconnect: { utorid } } },
-        include: { userAccess: { where: { utorid } } },
+      await inTransaction(async (tx) => {
+        await assertCanApprove(tx, approvers);
+        await tx.room.create({
+          data: { ...room, approvers: { connect: approvers.map((utorid) => ({ utorid })) } },
+        });
       });
-      const context: AllContexts = {
-        ...generateUserActionContext((await db.user.findUnique({ where: { utorid } })) as User),
-        ...generateApproverContext(user),
-        room: room.roomName,
-        room_friendly: room.friendlyName,
-      } satisfies RoomAccessContext;
-      await triggerAdminNotification(EventTypes.ADMIN_ROOM_ACCESS_REVOKED, context);
-      await triggerUserNotification(EventTypes.ROOM_ACCESS_REVOKED, utorid, context);
-      await updateRequests(roomName, utorid, user, RequestStatus.needTCard);
+    } catch (error) {
+      throw isDuplicate(error) ? new HttpError(409, `${room.roomName} already exists.`) : error;
+    }
+    await activityModel.record(user, `added ${room.friendlyName} (${room.roomName})`);
+  },
 
-      return { status: 200, data: {} };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code === 'P2025') {
-        return { status: 404, message: 'Invalid user or room' };
-      }
-      throw e;
-    }
-  },
-  addApprover: async (roomName: string, utorid: string) => {
-    try {
-      await db.room.update({
+  update: async (user: User, roomName: string, { approvers, ...changes }: RoomUpdate) => {
+    await inTransaction(async (tx) => {
+      const room = await lockRoom(tx, roomName);
+      await assertCanApprove(tx, approvers ?? []);
+      await tx.room.update({
         where: { roomName },
-        data: { approvers: { connect: { utorid } } },
+        data: { ...changes, approvers: approvers && { set: approvers.map((utorid) => ({ utorid })) } },
       });
-      return { status: 200, data: {} };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code === 'P2025') {
-        return { status: 404, message: 'Invalid user or room' };
+      if (room.needTCardAccess && changes.needTCardAccess === false) {
+        await moveBookings(tx, { roomName }, RequestStatus.needTCard, RequestStatus.completed);
       }
-      throw e;
-    }
-  },
-  removeApprover: async (roomName: string, utorid: string) => {
-    try {
-      await db.room.update({
-        where: { roomName },
-        data: { approvers: { disconnect: { utorid } } },
-      });
-      return { status: 200, data: {} };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code === 'P2025') {
-        return { status: 404, message: 'Invalid user or room' };
+      if (!room.needTCardAccess && changes.needTCardAccess) {
+        const withoutAccess = { roomName, author: { roomAccess: { none: { roomName } } } };
+        await moveBookings(tx, withoutAccess, RequestStatus.completed, RequestStatus.needTCard);
       }
-      throw e;
-    }
-  },
-  setSettings: async (roomName: string, settings: { [key in keyof Omit<Room, 'roomName'>]: Room[key] }) => {
-    await db.room.update({
-      where: { roomName },
-      data: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as typeof settings,
+      await activityModel.record(user, `updated ${changes.friendlyName ?? room.friendlyName} (${roomName})`, tx);
     });
-    return { status: 200, data: {} };
   },
-} satisfies Model;
+
+  /** Records that the TCard office added or removed someone's access to a room. */
+  setAccess: async (user: User, roomName: string, utorid: string, hasAccess: boolean) => {
+    const room = await find(roomName);
+    const person = await db.user.findUnique({ where: { utorid } });
+    if (!person) {
+      throw new HttpError(404, 'That person does not exist.');
+    }
+    await inTransaction(async (tx) => {
+      await lockRoom(tx, roomName);
+      await tx.room.update({
+        where: { roomName },
+        data: { userAccess: { [hasAccess ? 'connect' : 'disconnect']: { utorid } } },
+      });
+      const theirs = { roomName, authorUtorid: utorid };
+      if (hasAccess) {
+        await moveBookings(tx, theirs, RequestStatus.needTCard, RequestStatus.completed);
+      } else if (room.needTCardAccess) {
+        await moveBookings(tx, theirs, RequestStatus.completed, RequestStatus.needTCard);
+      }
+      const summary = hasAccess ? `gave ${person.name} access to` : `removed ${person.name}’s access to`;
+      await activityModel.record(user, `${summary} ${roomName}`, tx);
+    });
+    void notify('ROOM_ACCESS_CHANGED', [person], messages.accessChanged(room, hasAccess));
+  },
+};
