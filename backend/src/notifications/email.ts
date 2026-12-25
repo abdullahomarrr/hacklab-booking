@@ -1,21 +1,17 @@
 import nodemailer from 'nodemailer';
 import logger from '../common/logger';
 
-logger.info(`EMAIL_USER: ${process.env.EMAIL_USER}`);
-logger.info(`EMAIL_PASS: ${process.env.EMAIL_PASS}`);
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+const { EMAIL_USER, EMAIL_PASS } = process.env;
 
-export default async (to: string | string[], subject: string, html: string) => {
-  await transporter.sendMail({
-    from: process.env.EMAIL_USER,
-    to: Array.isArray(to) ? to.join(', ') : to,
-    subject,
-    html,
-  });
+const transporter = EMAIL_USER
+  ? nodemailer.createTransport({ service: 'gmail', auth: { user: EMAIL_USER, pass: EMAIL_PASS } })
+  : null;
+
+/** Sends an email, or only logs it when no email account is set up, as on a developer's machine. */
+export const sendEmail = async (to: string, subject: string, html: string, text: string) => {
+  if (!transporter) {
+    logger.info(`Email not sent, EMAIL_USER is not set. To ${to}: ${subject}`);
+    return;
+  }
+  await transporter.sendMail({ from: EMAIL_USER, to, subject, html, text });
 };
