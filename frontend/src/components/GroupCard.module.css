@@ -1,0 +1,53 @@
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+.top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+}
+button.top {
+    border-radius: 6px;
+}
+.name {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.name strong {
+    font-family: var(--font-title);
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+}
+.name * {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.name span {
+    color: var(--muted);
+}
+.bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 36px;
+    color: var(--muted);
+}
+.waiting {
+    color: var(--amber);
+}
+.answer {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+}
