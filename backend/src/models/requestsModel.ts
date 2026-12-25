@@ -1,503 +1,295 @@
-import { AccountRole, RequestStatus, User } from '@prisma/client';
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
-import db from '../common/db';
-import logger from '../common/logger';
-import { CreateRequest } from '../types/CreateRequest';
-import Model from '../types/Model';
-import { ModelResponseError } from '../types/ModelResponse';
-import { triggerAdminNotification, triggerMassNotification, triggerTCardNotification } from '../notifications';
-import EventTypes from '../types/EventTypes';
-import { userSelector } from './utils';
+import { AccountRole, GroupRole, Prisma, RequestStatus, User } from '@prisma/client';
+import dayjs from 'dayjs';
+import { BookingInput } from '../api/schemas';
+import db, { inTransaction } from '../common/db';
+import HttpError from '../common/httpError';
+import { notify } from '../notifications';
+import * as messages from '../notifications/messages';
+import { askForAccess, getApprovedStatus } from './access';
 import {
-  generateBaseRequestNotificationContext as generateBaseNotificationContext,
-  generateUserActionContext,
-} from '../notifications/generateContext';
+  assertAllowed,
+  assertFree,
+  findNearestFree,
+  lockRoom,
+  lockRooms,
+  OPEN,
+  overlapping,
+  Slot,
+  toSlot,
+} from './slots';
 
-const requestCounter = () => {
+const HISTORY_MONTHS = 12;
+
+/** Everything needed to describe a booking and tell people about it. */
+export const bookingInclude = {
+  room: true,
+  author: true,
+  group: { include: { members: { include: { user: true } } } },
+  decidedBy: { select: { name: true } },
+} satisfies Prisma.RequestInclude;
+
+export type FullBooking = Prisma.RequestGetPayload<{ include: typeof bookingInclude }>;
+
+const canManage = (booking: FullBooking, user: User): boolean =>
+  booking.authorUtorid === user.utorid ||
+  !!booking.group?.members.some((member) => member.utorid === user.utorid && member.role === GroupRole.manager);
+
+const toView = async (booking: FullBooking, user: User) => {
+  const isDeclined = booking.status === RequestStatus.denied && booking.startDate > new Date();
   return {
-    select: {
-      requests: {
-        where: {
-          status: { not: { in: [RequestStatus.denied, RequestStatus.cancelled] } },
-          endDate: { gte: new Date() },
-        },
-      },
+    id: booking.id,
+    title: booking.title,
+    description: canManage(booking, user) ? booking.description : null,
+    people: booking.people,
+    startDate: booking.startDate,
+    endDate: booking.endDate,
+    status: booking.status,
+    createdAt: booking.createdAt,
+    room: {
+      roomName: booking.room.roomName,
+      friendlyName: booking.room.friendlyName,
+      building: booking.room.building,
     },
+    group: booking.group && {
+      id: booking.group.id,
+      name: booking.group.name,
+      size: booking.group.members.length,
+    },
+    author: { utorid: booking.author.utorid, name: booking.author.name },
+    canManage: canManage(booking, user),
+    decidedBy: booking.decidedBy?.name ?? null,
+    reason: booking.reason,
+    suggestion: isDeclined ? await findNearestFree(db, booking.roomName, booking) : null,
   };
 };
-const validateRequest = async (request: CreateRequest): Promise<ModelResponseError | undefined> => {
-  if (
-    [request.title, request.description, request.roomName].some(
-      (x) => x === undefined || typeof x !== 'string' || x.trim() === '',
-    )
-  ) {
-    return { status: 400, message: 'Missing required fields.' };
-  }
 
-  if (
-    request.approvers &&
-    (!Array.isArray(request.approvers) || request.approvers.some((x) => typeof x !== 'string'))
-  ) {
-    return { status: 400, message: 'Approvers must be a string array.' };
-  }
+type Room = Awaited<ReturnType<typeof lockRoom>>;
 
-  const startDate = new Date(request.startDate);
-  const endDate = new Date(request.endDate);
-  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-    return {
-      status: 400,
-      message: 'Invalid date format.',
-    };
-  }
-  if (startDate > endDate) {
-    return {
-      status: 400,
-      message: 'Start date cannot be after end date.',
-    };
-  }
-  if (startDate < new Date()) {
-    return {
-      status: 400,
-      message: 'Start date cannot be before today.',
-    };
-  }
-
-  if (
-    await db.request.findFirst({
-      where: {
-        OR: [
-          { startDate: { lte: startDate }, endDate: { gte: endDate } },
-          {
-            startDate: { gte: startDate, lte: endDate },
-          },
-          {
-            endDate: { gte: startDate, lte: endDate },
-          },
-        ],
-        roomName: request.roomName,
-        status: { notIn: [RequestStatus.denied, RequestStatus.cancelled, RequestStatus.pending] },
-      },
-    })
-  ) {
-    return {
-      status: 400,
-      message: 'Room is not available for the requested time period.',
-    };
+const assertInGroup = async (tx: Prisma.TransactionClient, user: User, groupId: string) => {
+  const member = await tx.groupMember.findUnique({ where: { groupId_utorid: { groupId, utorid: user.utorid } } });
+  if (!member) {
+    throw new HttpError(403, 'You can only book for groups you are in.');
   }
 };
 
-const approveRequest = async (id: string, approver: User, reason?: string) => {
-  const request = await db.request.findUnique({
-    where: { id },
-    include: {
-      room: {
-        include: {
-          userAccess: { select: { utorid: true } },
-          approvers: { select: { utorid: true } },
-        },
-      },
-      author: { select: { utorid: true } },
-    },
-  });
-  if (!request) {
-    return { status: 404, message: 'Request ID not found.' };
+const assertWithinLimits = async (
+  tx: Prisma.TransactionClient,
+  room: Room,
+  authorUtorid: string,
+  groupId: string | null,
+  ignoreId?: string,
+) => {
+  const waiting = {
+    roomName: room.roomName,
+    status: RequestStatus.pending,
+    startDate: { gt: new Date() },
+    id: { not: ignoreId },
+  };
+  if ((await tx.request.count({ where: { ...waiting, authorUtorid } })) >= room.requestLimit) {
+    throw new HttpError(
+      429,
+      `You already have ${room.requestLimit} requests waiting for this room. Please wait for an answer first.`,
+    );
   }
-  if (!request.room.approvers.some((user: { utorid: string }) => user.utorid === approver.utorid)) {
-    return { status: 403, message: 'You cannot approve requests for this room.' };
+  if (groupId && (await tx.request.count({ where: { ...waiting, groupId } })) >= room.requestLimit) {
+    throw new HttpError(429, `This group already has ${room.requestLimit} requests waiting for this room.`);
   }
-  if (request.status !== RequestStatus.pending) {
-    return { status: 400, message: 'Request is not pending.' };
+};
+
+/** Everything a new or changed booking must pass. Runs with the room locked. */
+const assertBookable = async (
+  tx: Prisma.TransactionClient,
+  authorUtorid: string,
+  room: Room,
+  input: BookingInput,
+  slot: Slot,
+  ignoreId?: string,
+) => {
+  if (room.approvers.length === 0) {
+    throw new HttpError(409, 'Nobody can approve bookings for this room yet.');
   }
-  let status: RequestStatus = RequestStatus.needTCard;
-  if (
-    !request.room.needTCardAccess ||
-    request.room.userAccess.some((user: { utorid: string }) => user.utorid === request.author.utorid)
-  ) {
-    status = RequestStatus.completed;
+  if (room.capacity && input.people > room.capacity) {
+    throw new HttpError(400, `The room holds ${room.capacity} people.`);
   }
-  const requestFetched = await db.request.update({
-    where: { id: request.id },
-    data: {
-      reason,
-      status: status,
-    },
-    include: {
-      group: true,
-      room: true,
-      author: true,
-    },
-  });
-  const { startDate, endDate, roomName } = request;
-  await db.request.updateMany({
+  await assertFree(tx, room.roomName, slot, ignoreId);
+  const own = await tx.request.count({
     where: {
-      OR: [
-        { startDate: { lte: startDate }, endDate: { gte: endDate } },
-        {
-          startDate: { gte: startDate, lte: endDate },
-        },
-        {
-          endDate: { gte: startDate, lte: endDate },
-        },
-      ],
-      roomName: roomName,
+      ...overlapping(room.roomName, slot),
       status: RequestStatus.pending,
-    },
-    data: {
-      status: RequestStatus.denied,
+      authorUtorid,
+      id: { not: ignoreId },
     },
   });
-  const context = {
-    ...(await generateBaseNotificationContext(requestFetched)),
-    changer_utorid: approver.utorid,
-    changer_full_name: approver.name,
-    status,
-    reason,
-  };
-  await triggerMassNotification(EventTypes.BOOKING_STATUS_CHANGED, [requestFetched.author], context);
-  await triggerAdminNotification(EventTypes.ADMIN_BOOKING_STATUS_CHANGED, context);
-  if (status !== RequestStatus.completed) {
-    await triggerTCardNotification(EventTypes.ROOM_ACCESS_REQUESTED, {
-      ...generateUserActionContext(requestFetched.author),
-      room: requestFetched.room.roomName,
-      room_friendly: requestFetched.room.friendlyName,
-    });
+  if (own > 0) {
+    throw new HttpError(409, 'You already have a request that overlaps this time.');
   }
-  return { status: 200, data: {} };
+  await assertWithinLimits(tx, room, authorUtorid, input.groupId, ignoreId);
+};
+
+const toData = (input: BookingInput, slot: Slot) => ({
+  title: input.title,
+  description: input.description,
+  people: input.people,
+  groupId: input.groupId,
+  roomName: input.roomName,
+  ...slot,
+});
+
+/** People who approve for a room do not have to ask themselves, unless someone else is waiting for the same time. */
+const needsReview = async (tx: Prisma.TransactionClient, room: Room, user: User, slot: Slot, ignoreId?: string) =>
+  !room.approvers.some((approver) => approver.utorid === user.utorid) ||
+  (await tx.request.count({
+    where: { ...overlapping(room.roomName, slot), status: RequestStatus.pending, id: { not: ignoreId } },
+  })) > 0;
+
+const approvedBy = (user: User, status: RequestStatus) => ({
+  status,
+  decidedByUtorid: user.utorid,
+  decidedAt: new Date(),
+  reason: null,
+  displacedById: null,
+});
+
+export const UNDECIDED = {
+  status: RequestStatus.pending,
+  decidedByUtorid: null,
+  decidedAt: null,
+  reason: null,
+  displacedById: null,
+};
+
+/** Tells whoever has to act now: the approvers, or the TCard office when nobody has to approve it. */
+const tellWhoIsNext = async (booking: FullBooking, approvers: User[]) => {
+  if (booking.status === RequestStatus.pending) {
+    await notify('BOOKING_APPROVAL_REQUESTED', approvers, messages.approvalRequested(booking));
+  }
+  await askForAccess(booking);
+};
+
+const announce = async (booking: FullBooking, approvers: User[]) => {
+  await tellWhoIsNext(booking, approvers);
+  const teammates = booking.group?.members.map((member) => member.user) ?? [];
+  await notify(
+    'GROUP_BOOKING_CREATED',
+    teammates.filter((teammate) => teammate.utorid !== booking.authorUtorid),
+    messages.groupBooked(booking, booking.status !== RequestStatus.pending),
+  );
+};
+
+const find = async (id: string): Promise<FullBooking> => {
+  const booking = await db.request.findUnique({ where: { id }, include: bookingInclude });
+  if (!booking) {
+    throw new HttpError(404, 'That booking does not exist.');
+  }
+  return booking;
+};
+
+/** Fetches a booking the user may change. To everyone else it looks like it is not there. */
+const findOwn = async (id: string, user: User): Promise<FullBooking> => {
+  const booking = await find(id);
+  if (!canManage(booking, user) && user.role !== AccountRole.admin) {
+    throw new HttpError(404, 'That booking does not exist.');
+  }
+  return booking;
+};
+
+/** Locks the room a booking is in, and the one it moves to if there is one, then reads the booking as it is now. */
+export const lockBooking = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  nextRoom?: string,
+): Promise<FullBooking> => {
+  const { roomName } = await tx.request.findUniqueOrThrow({ where: { id } });
+  await lockRooms(tx, [roomName, nextRoom ?? roomName]);
+  const booking = await tx.request.findUniqueOrThrow({ where: { id }, include: bookingInclude });
+  if (booking.roomName !== roomName) {
+    throw new HttpError(409, 'Someone just changed this booking. Please try again.');
+  }
+  return booking;
 };
 
 export default {
-  getRequests: async (filters: { [key: string]: string }, user: User) => {
-    const query: { [key: string]: unknown } = {};
-    logger.debug(filters.start_date);
-    filters.start_date = filters.start_date || new Date().toISOString();
-    if (filters.start_date) {
-      query.startDate = { gte: new Date(filters.start_date) };
-    }
-    logger.debug(query.startDate);
-    if (filters.end_date) {
-      query.endDate = { lte: filters.end_date };
-    }
-    // else {
-    // // In a week
-    //   filters.end_date = filters.end_date || new Date(new Date().getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    //   query.endDate = { lte: filters.end_date };
-    // }
+  /** The user's own bookings and their groups' bookings, oldest first. */
+  list: async (user: User) => {
+    const bookings = await db.request.findMany({
+      where: {
+        endDate: { gt: dayjs().subtract(HISTORY_MONTHS, 'month').toDate() },
+        OR: [{ authorUtorid: user.utorid }, { group: { members: { some: { utorid: user.utorid } } } }],
+      },
+      include: bookingInclude,
+      orderBy: { startDate: 'asc' },
+    });
+    return Promise.all(bookings.map((booking) => toView(booking, user)));
+  },
 
-    if (filters.startDate && filters.endDate) {
-      const startDate = new Date(filters.startDate);
-      const endDate = new Date(filters.endDate);
-      if (startDate > endDate) {
-        return {
-          status: 400,
-          message: 'Start date cannot be after end date.',
-        };
+  create: async (user: User, input: BookingInput) => {
+    const slot = toSlot(input.startDate, input.hours);
+    assertAllowed(slot);
+    const { booking, approvers } = await inTransaction(async (tx) => {
+      const room = await lockRoom(tx, input.roomName);
+      if (input.groupId) {
+        await assertInGroup(tx, user, input.groupId);
       }
-    }
-    if (filters.group) {
-      query.groupId = parseInt(filters.group);
-      if (
-        user.role === AccountRole.student &&
-        !(await db.user.findFirst({
-          where: {
-            utorid: user.utorid,
-            groups: { some: { id: query.groupId as string } },
-          },
-        }))
-      ) {
-        return {
-          status: 403,
-          message: 'User does not have access to this group.',
-        };
-      }
-    } else if (user.role === AccountRole.student) {
-      query.group = { members: { some: { utorid: user.utorid } } };
-    }
-    if (filters.room) {
-      query.roomName = filters.room;
-    }
-    if (filters.status && !Object.keys(RequestStatus).includes(filters.status)) {
-      return { status: 400, message: 'Invalid status.' };
-    }
-    if (filters.status) {
-      query.status = filters.status;
-    } else if (user.role === AccountRole.tcard) {
-      query.status = RequestStatus.needTCard;
-    } else if (user.role === AccountRole.approver) {
-      query.status = RequestStatus.pending;
-    }
+      await assertBookable(tx, user.utorid, room, input, slot);
+      const decision = (await needsReview(tx, room, user, slot))
+        ? UNDECIDED
+        : approvedBy(user, await getApprovedStatus(tx, room, user.utorid));
+      return {
+        approvers: room.approvers,
+        booking: await tx.request.create({
+          data: { ...toData(input, slot), ...decision, authorUtorid: user.utorid },
+          include: bookingInclude,
+        }),
+      };
+    });
+    void announce(booking, approvers);
+    return toView(booking, user);
+  },
 
-    if (user.role === AccountRole.approver) {
-      query.OR = [{ approvers: { some: { utorid: user.utorid } } }, { approvers: { none: {} } }];
-    }
-    logger.debug(JSON.stringify(query));
-    return {
-      status: 200,
-      data: await db.request.findMany({
-        where: query,
-        include: {
-          group: {
-            include: {
-              _count: requestCounter(),
-            },
-          },
-          room: true,
-          author: {
-            select: {
-              roomAccess: true,
-              ...userSelector(),
-              _count: requestCounter(),
-            },
-          },
-          approvers: { select: userSelector() },
-        },
-      }),
-    };
-  },
-  createRequest: async (request: CreateRequest, user: User) => {
-    const error = await validateRequest(request);
-    if (error) {
-      return error;
-    }
-    const newRequest = {
-      ...request,
-      authorUtorid: user.utorid,
-    };
-    newRequest.approvers = newRequest.approvers || [];
-    const pendingQuery = {
-      status: RequestStatus.pending,
-      roomName: request.roomName,
-    };
-    const userFetched = await db.user.findUnique({
-      where: { utorid: newRequest.authorUtorid },
-      include: {
-        groups: {
-          where: { id: request.groupId },
-          select: {
-            id: true,
-            requests: {
-              where: pendingQuery,
-            },
-          },
-        },
-        requests: {
-          where: pendingQuery,
-        },
-        roomApprover: { select: { roomName: true } },
-      },
-    });
-    if (!userFetched) {
-      return { status: 404, message: 'User not found.' };
-    }
-    if (userFetched.groups.length == 0) {
+  /** Changes a booking and sends it back for review, giving up any slot it held. */
+  update: async (user: User, id: string, input: BookingInput) => {
+    const slot = toSlot(input.startDate, input.hours);
+    assertAllowed(slot);
+    const { authorUtorid } = await findOwn(id, user);
+    const { booking, approvers } = await inTransaction(async (tx) => {
+      const current = await lockBooking(tx, id, input.roomName);
+      const room = await lockRoom(tx, input.roomName);
+      if (current.status === RequestStatus.cancelled || current.startDate <= new Date()) {
+        throw new HttpError(409, 'This booking can no longer be changed.');
+      }
+      // Keeping a booking in the group it is already in is fine, even for an admin outside the group.
+      if (input.groupId && input.groupId !== current.groupId) {
+        await assertInGroup(tx, user, input.groupId);
+      }
+      await assertBookable(tx, authorUtorid, room, input, slot, id);
+      const decision = (await needsReview(tx, room, user, slot, id))
+        ? UNDECIDED
+        : approvedBy(user, await getApprovedStatus(tx, room, authorUtorid));
+      // Undoing an approval only brings back requests it declined at the time it was for.
+      await tx.request.updateMany({ where: { displacedById: id }, data: { displacedById: null } });
       return {
-        status: 403,
-        message: 'User does not have access to this group.',
+        approvers: room.approvers,
+        booking: await tx.request.update({
+          where: { id },
+          data: { ...toData(input, slot), ...decision, reminderSentAt: null },
+          include: bookingInclude,
+        }),
       };
-    }
-    request.approvers = request.approvers ?? [];
+    });
+    void tellWhoIsNext(booking, approvers);
+    return toView(booking, user);
+  },
 
-    const room = await db.room.findUnique({ where: { roomName: request.roomName } });
-    if (!room) {
-      return { status: 404, message: 'Room not found.' };
-    }
-    if (userFetched.requests.length >= room.requestLimit) {
-      return {
-        status: 429,
-        message: `User has too many pending requests. Maximum pending requests for this room is ${room.requestLimit}.`,
+  cancel: async (user: User, id: string) => {
+    await findOwn(id, user);
+    const booking = await inTransaction(async (tx) => {
+      const current = await lockBooking(tx, id);
+      if (!OPEN.includes(current.status) || current.endDate <= new Date()) {
+        throw new HttpError(409, 'This booking can no longer be cancelled.');
       }
-    }
-    if (userFetched.groups[0].requests.length >= room.requestLimit) {
-      return {
-        status: 429,
-        message: `Group has too many pending requests. Maximum pending requests for this room is ${room.requestLimit}.`,
-      }
-    }
-
-    try {
-      const madeRequest = await db.request.create({
-        data: {
-          approvers: { connect: request.approvers.map((utorid) => ({ utorid })) },
-          status: RequestStatus.pending,
-          author: { connect: { utorid: user.utorid } },
-          group: { connect: { id: request.groupId } },
-          room: { connect: { roomName: request.roomName } },
-          startDate: new Date(request.startDate),
-          endDate: new Date(request.endDate),
-          title: request.title,
-          description: request.description,
-        },
-        include: {
-          group: true,
-          room: true,
-          author: { select: { ...userSelector() } },
-          approvers: true,
-        },
-      });
-      const context = await generateBaseNotificationContext(madeRequest);
-      if (userFetched.roomApprover.map((x) => x.roomName).includes(request.roomName)) {
-        await approveRequest(madeRequest.id, user, 'Request automatically accepted by approver');
-      } else {
-        await triggerMassNotification(EventTypes.BOOKING_APPROVAL_REQUESTED, request.approvers, context);
-      }
-      await triggerAdminNotification(EventTypes.ADMIN_BOOKING_CREATED, context);
-      // Delete approver data from response
-      const tempRequest: WithOptional<typeof madeRequest, 'approvers'> = madeRequest;
-      delete tempRequest.approvers;
-      return {
-        status: 200,
-        data: tempRequest as Omit<typeof madeRequest, 'approvers'>,
-      };
-    } catch (e) {
-      if ((e as PrismaClientKnownRequestError).code === 'P2025') {
-        return {
-          status: 400,
-          message: 'Invalid id for group, room or utorid.',
-        };
-      }
-      throw e;
-    }
+      await tx.request.update({ where: { id }, data: { status: RequestStatus.cancelled } });
+      return current;
+    });
+    void notify('BOOKING_STATUS_CHANGED', [booking.author], messages.cancelled(booking, user.name));
   },
-  getRequest: async (id: string, user: User) => {
-    const request = await db.request.findUnique({
-      where: { id },
-      include: {
-        group: { include: { members: { select: userSelector() }, _count: { select: { requests: true } } } },
-        room: true,
-        author: { include: { roomAccess: true, _count: { select: { requests: true } } } },
-        approvers: { select: userSelector() },
-      },
-    });
-    if (!request) {
-      return { status: 404, message: 'Request ID not found.' };
-    }
-    if (user.role === AccountRole.student && !request.group.members.map((x) => x.utorid).includes(user.utorid)) {
-      return {
-        status: 403,
-        message: 'User does not have permission to view this request.',
-      };
-    }
-    return { status: 200, data: request };
-  },
-  setRequestStatus: async (id: string, user: User, status: RequestStatus, reason?: string) => {
-    if (!Object.keys(RequestStatus).includes(status)) {
-      return { status: 400, message: 'Invalid status.' };
-    }
-    const request = await db.request.findUnique({
-      where: { id },
-      include: {
-        group: { include: { managers: { select: { utorid: true } } } },
-        author: { select: { utorid: true } },
-        room: { include: { approvers: { select: { utorid: true } } } },
-      },
-    });
-    if (!request) {
-      return { status: 404, message: 'Invalid request ID.' };
-    }
-    if (
-      status === RequestStatus.cancelled &&
-      request.author.utorid !== user.utorid &&
-      !request.group.managers.some((manager) => manager.utorid === user.utorid)
-    ) {
-      return {
-        status: 403,
-        message: 'User does not have permission to cancel this request.',
-      };
-    }
-    if (
-      (status === RequestStatus.denied &&
-        !(<AccountRole[]>[AccountRole.approver, AccountRole.admin]).includes(user.role)) ||
-      !request.room.approvers.some((x) => x.utorid == user.utorid)
-    ) {
-      return {
-        status: 403,
-        message: 'User does not have permission to deny this request.',
-      };
-    }
-    const requestFetched = await db.request.update({
-      where: { id },
-      data: { status: status, reason },
-      include: {
-        group: true,
-        room: true,
-        author: { select: userSelector() },
-      },
-    });
-    const context = {
-      ...(await generateBaseNotificationContext(requestFetched)),
-      changer_utorid: user.utorid,
-      changer_full_name: user.name,
-      status,
-      reason,
-    };
-    await triggerMassNotification(EventTypes.BOOKING_STATUS_CHANGED, [requestFetched.author], context);
-    await triggerAdminNotification(EventTypes.ADMIN_BOOKING_STATUS_CHANGED, context);
-    return { status: 200, data: {} };
-  },
-  approveRequest: async (id: string, approver: User, reason?: string) => {
-    return approveRequest(id, approver, reason);
-  },
-  updateRequest: async (
-    request: CreateRequest & {
-      id: string;
-    },
-    user: User,
-  ) => {
-    const error = await validateRequest(request);
-    if (error) {
-      return error;
-    }
-    const oldRequest = await db.request.findUnique({
-      where: { id: request.id },
-      include: {
-        author: { select: { utorid: true } },
-        group: { include: { managers: { select: { utorid: true } } } },
-        approvers: { select: { utorid: true } },
-      },
-    });
-    if (!oldRequest) {
-      return { status: 404, message: 'Request ID not found.' };
-    }
-    if (
-      user.role !== AccountRole.admin &&
-      oldRequest.author.utorid !== user.utorid &&
-      !oldRequest.group.managers.some((manager) => manager.utorid === user.utorid)
-    ) {
-      return {
-        status: 403,
-        message: 'User does not have permission to update this request.',
-      };
-    }
-    const data = {
-      startDate: new Date(request.startDate),
-      endDate: new Date(request.endDate),
-      title: request.title ?? oldRequest.title,
-      description: request.description ?? oldRequest.description,
-      room: { connect: { roomName: request.roomName ?? oldRequest } },
-      approvers: {},
-    };
-    const approversObject: { disconnect?: object; connect?: object } = {};
-    if (request.approvers) {
-      if (request.approvers.length === 0) {
-        approversObject.disconnect = {};
-      } else {
-        approversObject.connect = request.approvers.map((utorid) => ({ utorid }));
-        approversObject.disconnect = oldRequest.approvers
-          .map((x) => x.utorid)
-          .filter((x) => !request.approvers?.includes(x))
-          .map((utorid) => ({ utorid }));
-      }
-      data.approvers = approversObject;
-    }
-    const updatedRequest = await db.request.update({
-      where: { id: request.id },
-      data,
-      include: { room: true, author: true, group: true },
-    });
-    await triggerAdminNotification(EventTypes.ADMIN_BOOKING_UPDATED, {
-      ...(await generateBaseNotificationContext(updatedRequest)),
-      changer_utorid: user.utorid,
-      changer_full_name: user.name,
-    });
-    return { status: 200, data: {} };
-  },
-} satisfies Model;
+};
