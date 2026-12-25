@@ -1,0 +1,94 @@
+.door {
+    display: grid;
+    grid-template-columns: 7fr 5fr;
+    height: 100vh;
+    overflow: hidden;
+}
+.status {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 24px;
+    min-width: 0;
+    padding: 32px;
+}
+.top {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    color: var(--muted);
+    font-size: 18px;
+}
+.status h1 {
+    font-size: 64px;
+    line-height: 1.1;
+}
+.status h2 {
+    margin: 8px 0;
+    font-size: 48px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+}
+.status p {
+    color: var(--ink-softer);
+    font-size: 24px;
+}
+.day {
+    padding: 24px 24px 24px 72px;
+    border-left: 1px solid var(--line);
+    background: var(--card);
+}
+.rail {
+    position: relative;
+    height: 100%;
+}
+.hour,
+.booking,
+.now {
+    position: absolute;
+    left: 0;
+    right: 0;
+}
+.hour {
+    border-top: 1px solid var(--line);
+}
+.hour span {
+    position: absolute;
+    right: calc(100% + 10px);
+    color: var(--muted);
+    font-size: 14px;
+    white-space: nowrap;
+    transform: translateY(-50%);
+}
+.booking {
+    left: 8px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--navy);
+    color: var(--on-navy);
+    font-size: 16px;
+    overflow: hidden;
+}
+.booking strong,
+.booking span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.now {
+    height: 3px;
+    background: var(--red);
+}
+@media (max-width: 760px) {
+    .door {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 100vh;
+        overflow: visible;
+    }
+    .day {
+        height: 640px;
+        border-left: none;
+    }
+}
