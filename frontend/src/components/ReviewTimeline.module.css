@@ -1,0 +1,109 @@
+.timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--ink-soft);
+}
+.head span {
+    color: var(--muted);
+    font-size: 12px;
+}
+.scroll {
+    overflow-x: auto;
+}
+.hours,
+.rows {
+    display: grid;
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+    min-width: 480px;
+}
+.hours {
+    margin-bottom: 10px;
+    color: var(--faint);
+    font-size: 12px;
+}
+.rows {
+    grid-template-rows: repeat(var(--rows), var(--row-height, 36px));
+    row-gap: 6px;
+    padding: 6px 0;
+    border-radius: 10px;
+    background-color: var(--page);
+    background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+    background-size: calc(100% / 14) 100%;
+}
+.block {
+    align-content: center;
+    margin: 0 1px;
+    padding: 0 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.booked {
+    background: var(--booked);
+    color: var(--booked-ink);
+}
+.request {
+    position: relative;
+    z-index: 1;
+    background: var(--navy);
+    color: var(--on-navy);
+    animation: pulse 2.4s ease-in-out infinite;
+}
+.clash {
+    border: 1px dashed var(--waiting);
+    background: var(--amber-fill);
+    color: var(--amber);
+}
+.overlap {
+    z-index: 2;
+    margin: -4px 0;
+    border: dashed #dc2626;
+    border-width: 0 1px;
+    background: repeating-linear-gradient(45deg, rgba(220, 38, 38, 0.1) 0 6px, transparent 6px 12px);
+    pointer-events: none;
+}
+@keyframes pulse {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 rgba(30, 55, 101, 0.35);
+    }
+    50% {
+        box-shadow: 0 0 0 4px rgba(30, 55, 101, 0);
+    }
+}
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.legend i {
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    border-radius: 3px;
+    animation: none;
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 740px) {
+    .legend {
+        display: none;
+    }
+}
