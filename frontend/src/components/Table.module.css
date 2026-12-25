@@ -1,0 +1,27 @@
+.scroll {
+    position: relative;
+    overflow-x: auto;
+}
+.table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.table th,
+.table td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: middle;
+}
+.table tbody tr:last-child > * {
+    border-bottom: none;
+}
+.table thead th {
+    background: var(--page);
+    color: var(--muted);
+    font-weight: 600;
+}
+.table tbody th {
+    font-weight: 500;
+}

@@ -1,0 +1,173 @@
+.avatar {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 600;
+    user-select: none;
+}
+.grey {
+    background: #e3e7ed;
+    color: #353d4c;
+}
+.tone0 {
+    background: #e3e9f3;
+    color: #1e3765;
+}
+.tone1 {
+    background: #f6e3df;
+    color: #8a3a2e;
+}
+.tone2 {
+    background: #e4eee3;
+    color: #24502f;
+}
+.tone3 {
+    background: #fef3c7;
+    color: #92400e;
+}
+.tone4 {
+    background: #ece4f0;
+    color: #4e3a5e;
+}
+.tone5 {
+    background: #e2ecee;
+    color: #2f5560;
+}
+.tone6 {
+    background: #fde7d3;
+    color: #9a3412;
+}
+
+/* Overlapping faces that spring up and show a name on hover. */
+.stack {
+    flex: none;
+    display: inline-flex;
+}
+.place {
+    position: relative;
+    flex: none;
+}
+.place + .place {
+    margin-left: -6px;
+}
+.place:nth-child(1) {
+    z-index: 3;
+}
+.place:nth-child(2) {
+    z-index: 2;
+}
+.place:nth-child(3) {
+    z-index: 1;
+}
+.place:hover {
+    z-index: 50;
+}
+.stack .avatar {
+    border: 2px solid var(--card);
+    font-size: 10px;
+    transition:
+        transform 0.5s
+            linear(
+                0,
+                0.072,
+                0.239,
+                0.44,
+                0.634,
+                0.798,
+                0.922,
+                1.006,
+                1.056,
+                1.077,
+                1.08,
+                1.071,
+                1.056,
+                1.04,
+                1.025,
+                1.013,
+                1.004,
+                0.998,
+                0.995,
+                0.994,
+                0.994,
+                0.995,
+                0.996,
+                0.997,
+                1
+            ),
+        box-shadow 0.2s;
+}
+.place:has(.name):hover .avatar {
+    transform: translateY(-6px) scale(1.25);
+    box-shadow:
+        0 0 0 2px rgba(30, 55, 101, 0.35),
+        0 10px 18px -6px rgba(22, 26, 35, 0.4);
+}
+.name {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 14px);
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: #161a23;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.85);
+    transition:
+        opacity 0.12s,
+        transform 0.15s;
+}
+.name::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -3px;
+    width: 7px;
+    height: 7px;
+    margin-left: -3.5px;
+    background: inherit;
+    transform: rotate(45deg);
+}
+.place:hover .name {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition:
+        opacity 0.15s,
+        transform 0.5s
+            linear(
+                0,
+                0.081,
+                0.267,
+                0.488,
+                0.695,
+                0.864,
+                0.985,
+                1.059,
+                1.094,
+                1.101,
+                1.09,
+                1.07,
+                1.047,
+                1.027,
+                1.011,
+                1,
+                0.993,
+                0.99,
+                0.99,
+                0.991,
+                0.993,
+                0.996,
+                0.998,
+                0.999,
+                1
+            );
+}

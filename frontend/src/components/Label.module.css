@@ -1,0 +1,28 @@
+.label {
+    flex: none;
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+}
+.green {
+    background: var(--green-fill);
+    color: var(--green);
+}
+.amber {
+    background: var(--amber-fill);
+    color: var(--amber);
+}
+.red {
+    background: var(--red-fill);
+    color: var(--red);
+}
+.blue {
+    background: var(--tint);
+    color: var(--link);
+}
+.grey {
+    background: var(--fill);
+    color: var(--ink-softer);
+}
