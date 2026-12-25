@@ -1,0 +1,119 @@
+.sectionTitle {
+    color: var(--muted);
+    font-family: var(--font-text);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.titleRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.titleRow span {
+    color: var(--faint);
+    font-size: 12px;
+}
+
+.member {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 -8px;
+    padding: 10px 8px;
+    border-radius: 10px;
+}
+.member:hover {
+    background: var(--page);
+}
+.memberText {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.memberText * {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.memberText span {
+    color: var(--muted);
+}
+.placeholder {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px dashed var(--faint);
+    border-radius: 50%;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+.memberActions {
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+.member:hover .memberActions,
+.member:focus-within .memberActions {
+    opacity: 1;
+}
+@media (hover: none) {
+    .memberActions {
+        opacity: 1;
+    }
+}
+.memberActions button,
+.resend {
+    min-height: 32px;
+    padding: 0 10px;
+    font-weight: 500;
+}
+.resend {
+    color: var(--link);
+    font-weight: 600;
+}
+.iconButton {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    border-radius: 10px;
+    color: var(--muted);
+}
+.iconButton:hover {
+    background: var(--fill);
+}
+.invite {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+}
+.invite input {
+    min-height: 40px;
+}
+
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 990px) {
+    .member {
+        padding-top: 7px;
+        padding-bottom: 7px;
+    }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 860px) {
+    .member {
+        padding-top: 5px;
+        padding-bottom: 5px;
+    }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 740px) {
+    .member {
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+}
