@@ -1,0 +1,324 @@
+.panel {
+    --pad: 28px;
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    border-radius: 16px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+}
+.panel > section {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--pad);
+}
+
+.room {
+    flex: 1 1 260px;
+    gap: 20px;
+}
+.roomPick,
+.about {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.roomPick label {
+    color: var(--muted);
+    font-weight: 500;
+}
+.about h1 {
+    font-size: 32px;
+}
+.about p {
+    color: var(--ink-softer);
+    line-height: 1.5;
+}
+.facts {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    color: var(--ink-soft);
+}
+.facts li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.facts svg {
+    flex: none;
+    color: var(--muted);
+}
+.facts strong,
+.facts .active {
+    color: var(--green);
+}
+.rules {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+}
+.rules h2 {
+    font-size: 16px;
+}
+.rules ol {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-left: 18px;
+    color: var(--ink-softer);
+    line-height: 1.5;
+    list-style: decimal;
+    overflow-wrap: anywhere;
+}
+
+.calendar {
+    flex: 2 1 360px;
+    gap: 18px;
+    border-left: 1px solid var(--line);
+}
+.zone {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+}
+.dayBar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: auto;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+.dayBarHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+.dayBarHead h3 {
+    font-size: 16px;
+}
+.dayBarHead span {
+    color: var(--muted);
+}
+.hours {
+    display: grid;
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+    gap: 3px;
+}
+.hour {
+    height: 40px;
+    border-radius: 6px;
+    transition: background 0.3s;
+}
+.free {
+    background: var(--fill);
+}
+.booked {
+    background: var(--booked);
+}
+.waiting {
+    background: var(--waiting);
+}
+.hourLabels {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    color: var(--faint);
+    font-size: 12px;
+}
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    color: var(--ink-softer);
+    font-size: 12px;
+}
+.legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.legend i {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+}
+.legend .free {
+    border: 1px solid var(--line);
+}
+
+.times {
+    flex: 1 1 280px;
+    gap: 16px;
+    border-left: 1px solid var(--line);
+}
+.times h2 {
+    font-size: 16px;
+}
+.moving {
+    margin-top: -8px;
+    color: var(--muted);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.length {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--muted);
+    font-weight: 500;
+}
+.slots {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding-right: 4px;
+}
+.none {
+    padding: 24px 0;
+    color: var(--muted);
+    line-height: 1.5;
+}
+.hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #f59e0b;
+}
+
+/* A start time. On hover the colour fills in from the left and the text swaps to what will be booked. */
+.slot {
+    position: relative;
+    display: block;
+    flex: none;
+    height: 48px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--link);
+    font-weight: 600;
+    overflow: hidden;
+    isolation: isolate;
+}
+.slot::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    background: var(--navy);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.45s var(--ease-out);
+}
+.slot span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition:
+        opacity 0.25s ease,
+        transform 0.35s var(--ease-out);
+}
+.slot .onHover {
+    color: #ffffff;
+    opacity: 0;
+    transform: translateY(8px);
+}
+.slot:is(:hover, :focus-visible)::before {
+    transform: scaleX(1);
+}
+.slot:is(:hover, :focus-visible) .atRest {
+    opacity: 0;
+    transform: translateY(-8px);
+}
+.slot:is(:hover, :focus-visible) .onHover {
+    opacity: 1;
+    transform: none;
+    transition-delay: 0.12s;
+}
+.slotWaiting {
+    border-color: var(--waiting);
+    background: var(--amber-fill);
+    color: var(--amber);
+}
+.slotWaiting::before {
+    background: #b45309;
+}
+/* explains a yellow time, and folds away until it is needed */
+.why {
+    display: grid;
+    grid-template-rows: 0fr;
+    color: var(--amber);
+    font-size: 12px;
+    line-height: 1.4;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition:
+        grid-template-rows 0.25s ease,
+        opacity 0.2s ease,
+        transform 0.25s ease;
+}
+.why p {
+    overflow: hidden;
+}
+.why p::before {
+    content: '';
+    display: block;
+    height: 6px;
+}
+.choice:is(:hover, :focus-within) .why {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: none;
+}
+
+@media (min-width: 1100px) and (min-height: 560px) {
+    .panel {
+        flex-wrap: nowrap;
+        min-height: min-content;
+    }
+    .slots {
+        container-type: size;
+        gap: 7px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+    /* every time fits in the column, with room for the note under a yellow one */
+    .slot {
+        height: clamp(30px, calc((100cqh - 52px - 7px * (var(--count) - 1)) / var(--count)), 48px);
+    }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 740px) {
+    .page {
+        gap: 16px;
+    }
+    .panel {
+        --pad: 20px;
+    }
+}
+@media (max-width: 860px) {
+    .calendar,
+    .times {
+        border-top: 1px solid var(--line);
+        border-left: none;
+    }
+}
