@@ -1,191 +1,176 @@
-import { AccountRole, Theme, User } from '@prisma/client';
-import db from '../common/db';
-import Model from '../types/Model';
-import { UserWebhooks, WebhookTypes } from '../types/webhooksTypes';
-import EventTypes from '../types/EventTypes';
-import { userSelector } from './utils';
-import { isUTORid, isUofTEmail } from 'is-utorid';
+import { AccountRole, Prisma, RequestStatus, User } from '@prisma/client';
+import { isUofTEmail, isUTORid } from 'is-utorid';
+import { SettingsInput } from '../api/schemas';
+import db, { escapeWildcards, inTransaction, isDuplicate } from '../common/db';
+import HttpError from '../common/httpError';
+import { toText } from '../notifications';
+import { withDefaults } from '../notifications/events';
+import { webhookTest } from '../notifications/messages';
+import { isWebhookUrl, sendWebhook, WebhookApp } from '../notifications/webhooks';
+import activityModel from './activityModel';
+import reviewsModel from './reviewsModel';
 
-const verifyWebhook = (webhook: unknown) => {
-  if (webhook === null) {
-    return true;
-  }
-  if (typeof webhook !== 'string') {
-    return false;
-  }
-  try {
-    new URL(webhook as string);
-  } catch (e) {
-    return false;
-  }
-  return true;
+const PEOPLE_PER_PAGE = 50;
+const ROLE_NAMES: Record<AccountRole, string> = {
+  student: 'a student',
+  approver: 'an approver',
+  tcard: 'part of the TCard office',
+  admin: 'an admin',
 };
-export default {
-  updateWebhooks: async (user: User, webhooks: unknown) => {
-    if (typeof webhooks !== 'object') {
-      return { status: 400, message: 'Invalid webhooks object.' };
-    }
-    if (webhooks === null) {
-      return { status: 400, message: 'Invalid webhooks object.' };
-    }
-    for (const key in webhooks) {
-      if (!Object.keys(EventTypes).includes(key)) {
-        return { status: 400, message: `Invalid event type: ${key}` };
-      }
-      if (!webhooks.hasOwnProperty(key) || !Array.isArray((webhooks as Record<string, unknown>)[key])) {
-        return { status: 400, message: 'Invalid webhook array.' };
-      }
-      for (const webhook of (webhooks as Record<string, unknown[]>)[key]) {
-        if (!(Object.values(WebhookTypes) as string[]).includes(webhook as string)) {
-          return { status: 400, message: 'Invalid webhook.' };
-        }
-      }
-    }
-    await db.user.update({
-      where: { utorid: user.utorid },
-      data: { webhooks: webhooks as UserWebhooks },
-    });
-    return { status: 200, data: {} };
-  },
-  updateDiscordWebhook: async (user: User, webhook: unknown) => {
-    if (!verifyWebhook(webhook)) {
-      return { status: 400, message: 'Invalid webhook.' };
-    }
-    await db.user.update({
-      where: { utorid: user.utorid },
-      data: { discordWebhook: webhook as string },
-    });
-    return { status: 200, data: {} };
-  },
-  updateSlackWebhook: async (user: User, webhook: unknown) => {
-    if (!verifyWebhook(webhook)) {
-      return { status: 400, message: 'Invalid webhook.' };
-    }
-    await db.user.update({
-      where: { utorid: user.utorid },
-      data: { slackWebhook: webhook as string },
-    });
-    return { status: 200, data: {} };
-  },
-  upsertUser: async (user: Omit<User, 'theme' | 'role'> & { role?: string; theme?: Theme }) => {
-    if (!user.name.trim()) {
-      return { status: 400, message: 'Missing required fields.' };
-    }
-    if (!isUofTEmail(user.email)) {
-      return { status: 400, message: 'Invalid email.' };
-    }
-    if (!isUTORid(user.utorid)) {
-      return { status: 400, message: 'Invalid utorid.' };
-    }
 
-    user.role = Object.keys(AccountRole).includes(<string>user.role) ? user.role : AccountRole.student;
-    const query = {
-      where: { utorid: user.utorid },
-      update: { email: user.email, name: user.name },
-      include: {
-        groups: {
-          include: {
-            members: true,
-          },
-        },
-      },
-      create: <User & { webhooks: object }>user,
-    };
+/** Webhook URLs are secrets: the browser only learns that one is saved, not what it is. */
+const mask = (url: string | null) => url && url.replace(/(webhooks|services)\/.*$/, '$1/••••••••');
+
+const assertWebhook = (app: WebhookApp, url: string | null | undefined) => {
+  if (url && !isWebhookUrl(app, url)) {
+    throw new HttpError(400, `That is not a ${app === 'slack' ? 'Slack' : 'Discord'} webhook URL.`);
+  }
+};
+
+interface Identity {
+  utorid: string;
+  email: string;
+  name: string;
+}
+
+const createAccount = async ({ utorid, email, name }: Identity): Promise<User> => {
+  try {
+    return await db.user.create({ data: { utorid, email, name: name || email.split('@')[0], webhooks: {} } });
+  } catch (error) {
+    // Two requests from the same first visit can both get here; the other one made the account.
+    const existing = isDuplicate(error) && (await db.user.findUnique({ where: { utorid } }));
+    if (existing) {
+      return existing;
+    }
+    throw isDuplicate(error) ? new HttpError(409, 'That email belongs to another account.') : error;
+  }
+};
+
+export default {
+  /** Finds or creates the account for a UofT identity, and keeps its email and name up to date. */
+  signIn: async (identity: Identity): Promise<User> => {
+    if (!isUTORid(identity.utorid) || !isUofTEmail(identity.email)) {
+      throw new HttpError(401, 'Please sign in with your UofT account.');
+    }
+    const user = await db.user.findUnique({ where: { utorid: identity.utorid } });
+    if (!user) {
+      return createAccount(identity);
+    }
+    const name = user.nameEdited || !identity.name ? user.name : identity.name;
+    if (user.email === identity.email && user.name === name) {
+      return user;
+    }
     try {
-      return {
-        status: 200,
-        data: <User>await db.user.upsert(query),
-      };
-    } catch (e) {
-      return {
-        status: 200,
-        data: <User>await db.user.upsert(query),
-      };
+      return await db.user.update({ where: { utorid: user.utorid }, data: { email: identity.email, name } });
+    } catch (error) {
+      throw isDuplicate(error) ? new HttpError(409, 'That email belongs to another account.') : error;
     }
   },
-  getUser: async (utorid: string, user: User) => {
-    const moreInfo = user.role === AccountRole.admin || user.utorid === utorid;
-    const groupsFetching = moreInfo
-      ? {
-          include: {
-            members: true,
-          },
-        }
-      : false;
-    const userFetched = await db.user.findUnique({
-      where: { utorid: utorid },
-      include: {
-        groups: groupsFetching,
-        invited: groupsFetching,
-        manager: groupsFetching,
-        requests: moreInfo,
-        roomAccess: moreInfo,
-      },
+
+  getProfile: async ({ utorid }: User) => {
+    const user = await db.user.findUniqueOrThrow({
+      where: { utorid },
+      include: { roomAccess: { select: { roomName: true } }, roomApprover: { select: { roomName: true } } },
     });
-    if (!userFetched) {
-      return { status: 404, message: 'User not found.' };
-    }
-    return { status: 200, data: userFetched };
-  },
-  changeTheme: async (user: User | string, theme: string) => {
-    if (!Object.keys(Theme).includes(theme)) {
-      return { status: 400, message: 'Invalid theme.' };
-    }
-    await db.user.update({
-      where: { utorid: typeof user === 'string' ? user : user.utorid },
-      data: { theme: theme as Theme },
-    });
-    return { status: 200, data: {} };
-  },
-  changeRole: async (user: User | string, role: string) => {
-    const utorid = typeof user === 'string' ? user : user.utorid;
-    const userFetched = await db.user.findUnique({ where: { utorid: utorid } });
-    if (!userFetched) {
-      return { status: 404, message: 'User not found.' };
-    }
-    if (!Object.keys(AccountRole).includes(role)) {
-      return { status: 400, message: 'Invalid role.' };
-    }
-    await db.user.update({
-      where: { utorid: typeof user === 'string' ? user : user.utorid },
-      data: { role: role as AccountRole },
-    });
-    return { status: 200, data: {} };
-  },
-  acceptGroupInvite: async (user: User | string, groupId: string) => {
-    const utorid = typeof user === 'string' ? user : user.utorid;
-    const userFetched = await db.user.findUnique({
-      where: { utorid: utorid },
-      include: {
-        invited: { where: { id: groupId }, select: { id: true } },
-        groups: { where: { id: groupId }, select: { id: true } },
-      },
-    });
-    if (!userFetched) {
-      return { status: 404, message: 'User not found.' };
-    }
-    if (!userFetched.invited.find((invite) => invite.id === groupId)) {
-      return {
-        status: 400,
-        message: 'User has not been invited to this group.',
-      };
-    }
-    if (userFetched.groups.find((group) => group.id === groupId)) {
-      return { status: 400, message: 'User is already in this group.' };
-    }
-    db.user.update({
-      where: { utorid: utorid },
-      data: { groups: { connect: { id: groupId } } },
-    });
-    return { status: 200, data: {} };
-  },
-  getApprovers: async () => {
     return {
-      status: 200,
-      data: await db.user.findMany({
-        where: { role: { in: [AccountRole.approver, AccountRole.admin] } },
-        select: userSelector(),
-      }),
+      utorid,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      theme: user.theme,
+      webhooks: withDefaults(user.webhooks),
+      discordWebhook: mask(user.discordWebhook),
+      slackWebhook: mask(user.slackWebhook),
+      roomAccess: user.roomAccess.map((room) => room.roomName),
+      approves: user.roomApprover.map((room) => room.roomName),
+      waitingForReview: await reviewsModel.count(user),
     };
   },
-} satisfies Model;
+
+  updateSettings: async (user: User, settings: SettingsInput) => {
+    const { name, theme, webhooks, discordWebhook, slackWebhook } = settings;
+    assertWebhook('discord', discordWebhook);
+    assertWebhook('slack', slackWebhook);
+    await db.user.update({
+      where: { utorid: user.utorid },
+      data: {
+        name,
+        nameEdited: name !== undefined && name !== user.name ? true : undefined,
+        theme,
+        webhooks: webhooks && { ...withDefaults(user.webhooks), ...webhooks },
+        discordWebhook: discordWebhook === '' ? null : discordWebhook,
+        slackWebhook: slackWebhook === '' ? null : slackWebhook,
+      },
+    });
+  },
+
+  testWebhook: async (user: User, app: WebhookApp) => {
+    const url = app === 'slack' ? user.slackWebhook : user.discordWebhook;
+    if (!url) {
+      throw new HttpError(400, 'Save a webhook URL first.');
+    }
+    try {
+      await sendWebhook(app, url, toText(webhookTest));
+    } catch {
+      throw new HttpError(502, 'The message did not go through. Please check the webhook URL.');
+    }
+  },
+
+  /** People matching the search, with anyone waiting for TCard access first. */
+  listPeople: async (search: string) => {
+    const contains = { contains: escapeWildcards(search), mode: Prisma.QueryMode.insensitive };
+    const matches: Prisma.UserWhereInput = { OR: [{ name: contains }, { utorid: contains }, { email: contains }] };
+    const waiting = { status: RequestStatus.needTCard, endDate: { gt: new Date() } };
+    const query = {
+      include: {
+        roomApprover: { select: { roomName: true } },
+        roomAccess: { select: { roomName: true } },
+        requests: { where: waiting, select: { roomName: true }, distinct: ['roomName'] },
+      },
+      orderBy: [{ role: 'desc' }, { name: 'asc' }],
+      take: PEOPLE_PER_PAGE,
+    } satisfies Prisma.UserFindManyArgs;
+
+    const people = [
+      ...(await db.user.findMany({ ...query, where: { ...matches, requests: { some: waiting } } })),
+      ...(await db.user.findMany({ ...query, where: { ...matches, requests: { none: waiting } } })),
+    ];
+    return people.slice(0, PEOPLE_PER_PAGE).map((person) => ({
+      utorid: person.utorid,
+      name: person.name,
+      email: person.email,
+      role: person.role,
+      approves: person.roomApprover.map((room) => room.roomName),
+      roomAccess: person.roomAccess.map((room) => room.roomName),
+      waitingForAccess: person.requests.map((request) => request.roomName),
+    }));
+  },
+
+  changeRole: async (admin: User, utorid: string, role: AccountRole) => {
+    if (utorid === admin.utorid) {
+      throw new HttpError(400, 'You cannot change your own role. Ask another admin.');
+    }
+    const canApprove = role === AccountRole.approver || role === AccountRole.admin;
+    await inTransaction(async (tx) => {
+      // With every admin locked, two of them cannot demote each other at the same moment and leave none.
+      await tx.$queryRaw`
+        SELECT 1 FROM "User" WHERE "role" = 'admin' OR "utorid" = ${utorid} ORDER BY "utorid" FOR UPDATE`;
+      const { role: ownRole } = await tx.user.findUniqueOrThrow({ where: { utorid: admin.utorid } });
+      if (ownRole !== AccountRole.admin) {
+        throw new HttpError(403, 'You are not an admin anymore.');
+      }
+      const person = await tx.user.findUnique({ where: { utorid } });
+      if (!person) {
+        throw new HttpError(404, 'That person does not exist.');
+      }
+      if (person.role === role) {
+        return;
+      }
+      await tx.user.update({
+        where: { utorid },
+        data: { role, roomApprover: canApprove ? undefined : { set: [] } },
+      });
+      await activityModel.record(admin, `made ${person.name} ${ROLE_NAMES[role]}`, tx);
+    });
+  },
+};
