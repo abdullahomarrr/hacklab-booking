@@ -2,7 +2,7 @@ FROM node:lts AS builder
 
 RUN npm install -g serve
 
-WORKDIR /
+WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci
