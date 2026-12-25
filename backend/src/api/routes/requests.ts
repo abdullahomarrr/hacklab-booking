@@ -1,78 +1,58 @@
-import { RequestStatus } from '@prisma/client';
 import { Router } from 'express';
 import requestsModel from '../../models/requestsModel';
-import {
-  checkRequiredFields,
-  checkUuidMiddleware,
-  PermissionLevel,
-  permissionMiddleware,
-  sendResponse,
-} from '../utils';
+import reviewsModel from '../../models/reviewsModel';
+import { approversOnly } from '../middleware/permissions';
+import { limitBookings } from '../middleware/rateLimits';
+import respond from '../respond';
+import * as schemas from '../schemas';
 
 const router = Router();
 
-router.get('/', async (req, res) => {
-  sendResponse(res, await requestsModel.getRequests(req.query as { [key: string]: string }, req.user));
-});
-router.post(
-  '/create',
-  checkRequiredFields(['title', 'description', 'roomName', 'groupId', 'startDate', 'endDate']),
-  async (req, res) => {
-    sendResponse(
-      res,
-      await requestsModel.createRequest(
-        {
-          title: req.body.title,
-          description: req.body.description,
-          roomName: req.body.roomName,
-          groupId: req.body.groupId,
-          endDate: req.body.endDate,
-          startDate: req.body.startDate,
-          approvers: req.body.approvers,
-        },
-        req.user,
-      ),
-    );
-  },
+router.param('id', (_req, _res, next, id) => next(schemas.uuid.safeParse(id).error));
+
+router.get(
+  '/',
+  respond((req) => requestsModel.list(req.user)),
 );
-router.use('/:id', checkUuidMiddleware);
-router.get('/:id', async (req, res) => {
-  sendResponse(res, await requestsModel.getRequest(req.params.id, req.user));
-});
-router.delete('/:id', async (req, res) => {
-  sendResponse(res, await requestsModel.setRequestStatus(req.params.id, req.user, RequestStatus.cancelled));
-});
-router.put('/:id/approve', permissionMiddleware(PermissionLevel.approver), async (req, res) => {
-  sendResponse(res, await requestsModel.approveRequest(req.params.id, req.user, req.body.reason));
-});
-router.put('/:id/deny', permissionMiddleware(PermissionLevel.staff), async (req, res) => {
-  sendResponse(
-    res,
-    await requestsModel.setRequestStatus(req.params.id, req.user, RequestStatus.denied, req.body.reason),
-  );
-});
+router.post(
+  '/',
+  ...limitBookings,
+  respond((req) => requestsModel.create(req.user, schemas.booking.parse(req.body))),
+);
+router.put(
+  '/:id',
+  ...limitBookings,
+  respond((req) => requestsModel.update(req.user, req.params.id, schemas.booking.parse(req.body))),
+);
+router.delete(
+  '/:id',
+  respond((req) => requestsModel.cancel(req.user, req.params.id)),
+);
 
-router.put('/:id/cancel', permissionMiddleware(PermissionLevel.approver), async (req, res) => {
-  sendResponse(res, await requestsModel.setRequestStatus(req.params.id, req.user, RequestStatus.cancelled));
-});
-
-router.put('/:id', async (req, res) => {
-  sendResponse(
-    res,
-    await requestsModel.updateRequest(
-      {
-        id: req.params.id,
-        title: req.body.title,
-        description: req.body.description,
-        roomName: req.body.roomName,
-        groupId: req.body.groupId,
-        endDate: req.body.endDate,
-        startDate: req.body.startDate,
-        approvers: req.body.approvers,
-      },
-      req.user,
-    ),
-  );
-});
+router.get(
+  '/review',
+  approversOnly,
+  respond((req) => reviewsModel.list(req.user)),
+);
+router.get(
+  '/:id/review',
+  approversOnly,
+  respond((req) => reviewsModel.get(req.user, req.params.id)),
+);
+router.put(
+  '/:id/approve',
+  approversOnly,
+  respond((req) => reviewsModel.approve(req.user, req.params.id, schemas.approval.parse(req.body))),
+);
+router.put(
+  '/:id/decline',
+  approversOnly,
+  respond((req) => reviewsModel.decline(req.user, req.params.id, schemas.refusal.parse(req.body))),
+);
+router.put(
+  '/:id/reopen',
+  approversOnly,
+  respond((req) => reviewsModel.reopen(req.user, req.params.id)),
+);
 
 export default router;

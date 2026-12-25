@@ -1,41 +1,35 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import accountsModel from '../../models/accountsModel';
-import { checkRequiredFields, PermissionLevel, permissionMiddleware, sendResponse } from '../utils';
+import { adminOnly, tcardOfficeOnly } from '../middleware/permissions';
+import { limitWebhookTests } from '../middleware/rateLimits';
+import respond from '../respond';
+import * as schemas from '../schemas';
 
 const router = Router();
 
-router.get('/', async (req, res) => {
-  sendResponse(res, await accountsModel.getUser(req.user.utorid, req.user));
-});
-router.post('/changetheme', checkRequiredFields(['theme']), async (req, res) => {
-  sendResponse(res, await accountsModel.changeTheme(req.user, req.body.theme));
-});
-
-router.put('/webhooks', checkRequiredFields(['webhooks']), async (req, res) => {
-  sendResponse(res, await accountsModel.updateWebhooks(req.user, req.body.webhooks));
-});
-
-router.put('/webhooks/discord', checkRequiredFields(['webhook']), async (req, res) => {
-  sendResponse(res, await accountsModel.updateDiscordWebhook(req.user, req.body.webhook));
-});
-
-router.put('/webhooks/slack', checkRequiredFields(['webhook']), async (req, res) => {
-  sendResponse(res, await accountsModel.updateSlackWebhook(req.user, req.body.webhook));
-});
-router.get('/approvers', async (req, res) => {
-  sendResponse(res, await accountsModel.getApprovers());
-});
-router.get('/:utorid', permissionMiddleware(PermissionLevel.staff), async (req, res) => {
-  sendResponse(res, await accountsModel.getUser(req.params.utorid, req.user));
-});
-
+router.get(
+  '/',
+  respond((req) => accountsModel.getProfile(req.user)),
+);
 router.put(
-  '/:utorid/changerole',
-  permissionMiddleware(PermissionLevel.admin),
-  checkRequiredFields(['role']),
-  async (req, res) => {
-    sendResponse(res, await accountsModel.changeRole(req.params.utorid, req.body.role));
-  },
+  '/',
+  respond((req) => accountsModel.updateSettings(req.user, schemas.settings.parse(req.body))),
+);
+router.post(
+  '/webhooks/:app/test',
+  limitWebhookTests,
+  respond((req) => accountsModel.testWebhook(req.user, z.enum(['discord', 'slack']).parse(req.params.app))),
+);
+router.get(
+  '/people',
+  tcardOfficeOnly,
+  respond((req) => accountsModel.listPeople(schemas.peopleSearch.parse(req.query).search)),
+);
+router.put(
+  '/:utorid/role',
+  adminOnly,
+  respond((req) => accountsModel.changeRole(req.user, req.params.utorid, schemas.accountRole.parse(req.body).role)),
 );
 
 export default router;
