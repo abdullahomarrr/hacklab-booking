@@ -10,15 +10,47 @@ The Hacklab Booking System is a web application that allows users to book the Ha
 
 
 ### 💻 Technologies Used
-* The application is built using [Material UI](https://mui.com/material-ui/) and [React](https://reactjs.org/).
+* The frontend is built using [React](https://react.dev/), [Vite](https://vite.dev/) and CSS Modules.
 
-* The backend is built using [Node.js](https://nodejs.org/en/) and [Express](https://expressjs.com/).
+* The backend is built using [Node.js](https://nodejs.org/en/), [Express](https://expressjs.com/) and [Prisma](https://www.prisma.io/).
 
-* The database is built using [PostgreSQL](https://www.postgresql.com/).
+* The database is [PostgreSQL](https://www.postgresql.org/).
 
-* The application is is [Docker](https://www.docker.com/) containers and is deployed using [Docker Compose](https://docs.docker.com/compose/).
+* The application runs in [Docker](https://www.docker.com/) containers and is deployed using [Docker Compose](https://docs.docker.com/compose/).
 
-### 🧓 Legacy Deployment Instructions
+### 🛠️ Running it on your machine
+
+You only need Node.js 20 or newer. The backend brings its own Postgres and fills it with sample data the first time.
+
+```sh
+make init                          # installs both projects
+npm run local --prefix ./backend   # in one terminal
+npm run dev --prefix ./frontend    # in another
+```
+
+Then open <http://localhost:3000>. Go to <http://localhost:3000/dev> to sign in as a student, an approver, an admin or the TCard office. Emails are written to the backend's log instead of being sent.
+
+To start over with fresh sample data, stop the backend and delete `backend/.postgres`.
+
+| | Backend | Frontend |
+| --- | --- | --- |
+| Tests | `npm test` | |
+| Lint | `npm run eslint` | `npm run lint` |
+| Format | `npm run pretty` | `npm run pretty` |
+
+### 🗂️ Where things are
+
+| | |
+| --- | --- |
+| `backend/src/config/bookingRules.ts` | Opening hours, booking lengths and other limits. The frontend has a copy in `src/lib/bookingRules.ts`. |
+| `backend/src/api` | Routes, who may call them, and what they accept |
+| `backend/src/models` | What each action does |
+| `backend/src/notifications` | Emails, Slack and Discord messages |
+| `frontend/src/pages` | One file per page |
+| `frontend/src/components` | Everything the pages share |
+| `frontend/src/styles/global.css` | Colours, for the light and the dark theme |
+
+### 🧓 Deployment
 As of now, the project is hosted on a VM provided by UTM. There is an Apache instance listening on ports 80 and 443 and reverse proxies to port 3555.
 
 Our app is self-contained and has its own nginx reverse proxy to have all requests to `/api` directed to the backend container and all other requests to the frontend container.
@@ -31,60 +63,40 @@ To deploy, get the latest code, and run `docker compose up -d --build`. This wil
 
 ![Abstracted System Architecture](https://i.imgur.com/YgUfPZs.png)
 
-### User Roles and Characteristics
+### Booking rules
+
+- Bookings are 1 to 4 hours long, start on the hour, and are between 8 AM and 10 PM, Monday to Friday, up to 120 days ahead.
+- Several people can ask for the same time. Approving one request declines the others, and tells them the nearest free time.
+- Changing the time of an approved booking sends it back for review.
+- An approver can take back a decision for 15 minutes.
+
+### User Roles
 
 #### Student
 
-The student role is the default role given to everyone upon first launch (given already authenticated with Shibboleth. It gives the following permissions:
+Everyone starts as a student the first time they sign in with Shibboleth. Students can book rooms, for themselves or for a group, and create groups.
 
-- Create a group
+#### Approver
 
-#### Request Approver
+An admin makes someone an approver, then picks the rooms they approve. Approvers get every request for those rooms, and can approve or decline them. Their own bookings of those rooms are approved right away.
 
-The request approver role is manually given to faculty upon request. After being granted the `approver` role, faculty must also request permission to become an approver for each room they would like to approve. It gives the following permissions:
+#### TCard office
 
-- View a log of all previous requests
-- Can approve/deny requests for all rooms that they requested
+Keeps track of whose TCard opens which room. They hear about it when an approved booking still needs access.
 
-#### TCard Approver
+#### Admin
 
-The TCard Approver role is given to system administrators (e.g., Andrew Wang) for the purpose of notifying the student that TCard access has been granted. It gives the following permissions:
-
-- View a log of all previous requests
-- Modify students’ database entry regarding TCard access
-
-#### Administrator
-
-The administrator role has all permissions (i.e., the permissions of both Request Approver and TCard Approver) and is given to faculty upon request. It gives the following permissions:
-
-- View a log of all previous requests
-- Modify students’ database entry regarding TCard access
-- Can approve/deny requests made by any student
-- Reject bookings that are already approved
-- Can delete student groups
+Can do everything above for every room. Admins also add and edit rooms, change roles, and see the activity log.
 
 ### Groups
 
-Groups are a concept used by the Hacklab Booking System to allow multiple people to view the status of bookings. There is no limit to how many members a group can have, and there is no limit to the number of total groups. Students **must be added to a group or create a group to create requests**.
+Groups let several people see and manage the same bookings. They are optional.
 
-#### Student Group Roles
-
-In a group, there are two roles with the following permissions:
-
-###### Group Manager
-
-- Can add/remove people to the group (without approval from faculty)
-- Can delete other bookings within their group
-- Can delete the group
-
-###### Group Member
-
-- Can request bookings under their group name
-- Can leave the group
-- Can view all the group’s bookings
+- **Members** can book for the group, see its bookings, and leave.
+- **Managers** can also change and cancel the group's bookings, invite and remove people, make others a manager, and rename or delete the group. Bookings stay when their group is deleted.
 
 ### Design Constraints and Limitations
 
-Our design has some limitations:
-
-- Upon initialization, there will be no administrators. The first administrator must be added by interacting directly with PostgreSQL.
+- The first admin has to be added in PostgreSQL directly: `UPDATE "User" SET role = 'admin' WHERE utorid = '...';`
+- The backend trusts the `utorid`, `http_mail` and `http_cn` headers. Only Apache, after Shibboleth, may be able to reach it, and Apache must remove those headers from incoming requests.
+- University holidays are not blocked automatically.
