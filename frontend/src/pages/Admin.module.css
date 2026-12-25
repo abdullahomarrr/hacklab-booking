@@ -1,0 +1,105 @@
+.page {
+    gap: 28px;
+}
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scroll-margin-top: 24px;
+}
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.head h2 {
+    font-size: 20px;
+}
+.sections {
+    width: 300px;
+}
+.scroll {
+    border-radius: 16px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+}
+.table {
+    min-width: 760px;
+}
+.table tbody th {
+    font-weight: 400;
+}
+.table tbody th strong,
+.table tbody th span {
+    display: block;
+    overflow-wrap: anywhere;
+}
+.table tbody th span,
+.muted {
+    color: var(--muted);
+}
+.table td:last-child {
+    text-align: right;
+}
+.approvers {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-softer);
+}
+.missing {
+    color: var(--amber);
+    font-weight: 500;
+}
+.table .role {
+    width: auto;
+    min-height: 36px;
+    padding: 0 8px;
+}
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.search {
+    flex: 0 1 300px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--muted);
+}
+.search:focus-within {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+.search input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: none;
+    color: var(--ink);
+    outline: none;
+}
+.activity li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.activity li:last-child {
+    border-bottom: none;
+}
+.activity time {
+    color: var(--muted);
+}
